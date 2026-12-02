@@ -1,0 +1,275 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "../vendor/shadcn-tailwind-4.13.0.css";
+
+@utility scrollbar-thin {
+  scrollbar-width: thin;
+}
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
+@utility scrollbar-gutter-stable {
+  scrollbar-gutter: stable;
+}
+
+/* ===== Carniceiros MC — asfalto, couro, sangue e âmbar ===== */
+:root {
+  --site-bg: #14100b;
+  --site-fg: #f3e9da;
+  --site-accent: #d8362a;
+  --site-on-accent: #fff4ec;
+  --site-surface: #221913;
+  --site-muted: #b49a78;
+  --site-border: #3a2b1d;
+  --site-font: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --site-radius: 12px;
+  --site-space: 1;
+  --site-type: 1;
+  --site-motion: 1;
+
+  --blood: #d8362a;
+  --blood-bright: #f0483a;
+  --amber: #e0a458;
+  --amber-bright: #f5b942;
+  --steel: #4aa3e0;
+  --acid: #93c255;
+  --rust: #c0703a;
+  --magenta: #d65db1;
+  --teal: #3fb8a0;
+  --violet: #9b6dd6;
+  --bone: #f3e9da;
+  --tan: #b49a78;
+  --asphalt: #14100b;
+  --leather: #221913;
+
+  --success: #93c255;
+  --warning: #f5b942;
+  --danger: #e23b2e;
+  --info: #4aa3e0;
+
+  --font-display: "Bebas Neue", "Barlow Condensed", "Barlow", system-ui, sans-serif;
+
+  --background: var(--site-bg);
+  --foreground: var(--site-fg);
+  --card: color-mix(in srgb, var(--site-surface) 80%, #000);
+  --card-foreground: var(--site-fg);
+  --popover: color-mix(in srgb, var(--site-surface) 99%, var(--site-fg) 1%);
+  --popover-foreground: var(--site-fg);
+  --primary: var(--site-accent);
+  --primary-foreground: var(--site-on-accent);
+  --secondary: color-mix(in srgb, var(--site-surface) 96%, var(--site-fg) 4%);
+  --secondary-foreground: var(--site-fg);
+  --muted: color-mix(in srgb, var(--site-surface) 99%, var(--site-fg) 1%);
+  --muted-foreground: var(--site-muted);
+  --accent: color-mix(in srgb, var(--site-surface) 95%, var(--site-fg) 5%);
+  --accent-foreground: var(--site-fg);
+  --destructive: #e23b2e;
+  --border: var(--site-border);
+  --input: var(--site-border);
+  --ring: #e0a458;
+  --chart-1: #d8362a;
+  --chart-2: #f5b942;
+  --chart-3: #4aa3e0;
+  --chart-4: #93c255;
+  --chart-5: #d65db1;
+  --chart-6: #c0703a;
+  --chart-7: #3fb8a0;
+  --chart-8: #9b6dd6;
+  --radius: var(--site-radius);
+  --sidebar: color-mix(in srgb, var(--site-surface) 47%, #000);
+  --sidebar-foreground: var(--site-fg);
+  --sidebar-primary: var(--site-accent);
+  --sidebar-primary-foreground: var(--site-on-accent);
+  --sidebar-accent: #241b13;
+  --sidebar-accent-foreground: var(--site-fg);
+  --sidebar-border: #2a1f15;
+  --sidebar-ring: #e0a458;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-blood: var(--blood);
+  --color-blood-bright: var(--blood-bright);
+  --color-amber: var(--amber);
+  --color-amber-bright: var(--amber-bright);
+  --color-steel: var(--steel);
+  --color-acid: var(--acid);
+  --color-bone: var(--bone);
+  --color-tan: var(--tan);
+  --color-rust: var(--rust);
+  --color-magenta: var(--magenta);
+  --color-teal: var(--teal);
+  --color-violet: var(--violet);
+  --color-asphalt: var(--asphalt);
+  --color-leather: var(--leather);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-info: var(--info);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --font-sans: var(--site-font);
+  --font-display: var(--font-display);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --spacing: calc(0.25rem * var(--site-space));
+  --text-xs: calc(.75rem * var(--site-type));
+  --text-sm: calc(.875rem * var(--site-type));
+  --text-base: calc(1rem * var(--site-type));
+  --text-lg: calc(1.125rem * var(--site-type));
+  --text-xl: calc(1.25rem * var(--site-type));
+  --text-2xl: calc(1.5rem * var(--site-type));
+  --text-3xl: calc(1.875rem * var(--site-type));
+  --text-4xl: calc(2.25rem * var(--site-type));
+  --text-5xl: calc(3rem * var(--site-type));
+  --text-6xl: calc(3.75rem * var(--site-type));
+  --text-7xl: calc(4.5rem * var(--site-type));
+  --text-8xl: calc(6rem * var(--site-type));
+  --text-9xl: calc(8rem * var(--site-type));
+  --default-transition-duration: calc(150ms * var(--site-motion));
+}
+
+html {
+  color-scheme: dark;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--site-bg);
+  color: var(--foreground);
+  font-family: var(--site-font);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* Atmosfera: brasa + grão de asfalto */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background:
+    radial-gradient(1100px 620px at 12% -8%, rgba(216, 54, 42, 0.20), transparent 60%),
+    radial-gradient(900px 560px at 108% 8%, rgba(224, 164, 88, 0.14), transparent 58%),
+    radial-gradient(1000px 700px at 50% 118%, rgba(74, 163, 224, 0.08), transparent 60%),
+    linear-gradient(180deg, color-mix(in srgb, var(--site-bg) 98%, var(--site-fg) 2%) 0%, var(--site-bg) 45%, color-mix(in srgb, var(--site-bg) 80%, #000) 100%);
+}
+body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.font-display { font-family: var(--font-display); letter-spacing: 0.02em; }
+
+/* Barra de rolagem na linguagem do clube */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #6e3a26 #1c150f;
+}
+*::-webkit-scrollbar { width: 10px; height: 10px; }
+*::-webkit-scrollbar-track { background: #1c150f; }
+*::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, var(--blood), #7a2a1c);
+  border-radius: 999px;
+  border: 2px solid #1c150f;
+}
+*::-webkit-scrollbar-thumb:hover { background: linear-gradient(180deg, var(--amber), var(--rust)); }
+
+/* Superfícies e realces reutilizáveis */
+.panel {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--site-surface) 92%, transparent), color-mix(in srgb, color-mix(in srgb, var(--site-surface) 70%, #000) 92%, transparent));
+  border: 1px solid var(--site-border);
+  border-radius: var(--radius);
+}
+.ember-border { position: relative; }
+.ember-border::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(135deg, rgba(216, 54, 42, 0.7), rgba(224, 164, 88, 0.35) 45%, transparent 75%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+.text-gradient-fire {
+  background: linear-gradient(92deg, var(--amber-bright), var(--blood-bright));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.hairline { border-color: var(--site-border); }
+
+@keyframes fade-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(216, 54, 42, 0.55); } 70% { box-shadow: 0 0 0 9px rgba(216, 54, 42, 0); } }
+@keyframes ember-drift { 0% { transform: translateY(0) scale(1); opacity: .5; } 50% { transform: translateY(-14px) scale(1.06); opacity: .85; } 100% { transform: translateY(0) scale(1); opacity: .5; } }
+@keyframes spin-slow { to { transform: rotate(360deg); } }
+
+.animate-fade-up { animation: fade-up calc(420ms * var(--site-motion)) cubic-bezier(.2, .7, .2, 1) both; }
+.live-dot { animation: live-pulse calc(1800ms * var(--site-motion)) ease-out infinite; }
+.ember { animation: ember-drift calc(7s * var(--site-motion)) ease-in-out infinite; }
+
+@layer base {
+  button, a { transition-duration: calc(150ms * var(--site-motion)); }
+  @media (prefers-reduced-motion: reduce) {
+    button, a { transition-duration: 0ms; }
+    .animate-fade-up, .live-dot, .ember { animation: none; }
+  }
+}
+
+/* Calendário no tema do clube */
+.rdp-root { --rdp-accent-color: var(--blood); --rdp-accent-background-color: rgba(216, 54, 42, 0.18); --rdp-today-color: var(--amber-bright); }
+.rdp-day_button { border-radius: 10px; }
+.rdp-has-event { position: relative; }
+.rdp-has-event::after {
+  content: "";
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--amber-bright);
+}

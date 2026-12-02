@@ -1,31 +1,27 @@
+// O APK embute a central do clube (Qoder Sites): www é sempre o build atual de central/dist.
 const fs = require('fs');
 const path = require('path');
 
 const repoRoot = path.resolve(__dirname, '..', '..');
+const distDir = path.join(repoRoot, 'central', 'dist');
 const wwwDir = path.resolve(__dirname, '..', 'www');
-const srcHtml = path.join(repoRoot, 'index.html');
-const dstHtml = path.join(wwwDir, 'index.html');
 
-if (!fs.existsSync(srcHtml)) {
-  console.error('Erro: index.html não encontrado na raiz do repositório:', srcHtml);
+if (!fs.existsSync(path.join(distDir, 'index.html'))) {
+  console.error('Erro: central/dist/index.html não encontrado. Rode "npm run build" em central/ antes de sincronizar o APK.');
   process.exit(1);
 }
 
-fs.mkdirSync(wwwDir, { recursive: true });
+fs.rmSync(wwwDir, { recursive: true, force: true });
+fs.cpSync(distDir, wwwDir, { recursive: true });
 
-let html = fs.readFileSync(srcHtml, 'utf8');
+const files = [];
+(function walk(dir, prefix) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.isDirectory()) walk(path.join(dir, entry.name), `${prefix}${entry.name}/`);
+    else files.push(`${prefix}${entry.name}`);
+  }
+})(wwwDir, '');
 
-// Usa Tailwind offline embutido no APK (sem depender da CDN externa quando estiver na estrada/galpão)
-html = html.replace(
-  '<script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>',
-  '<script src="./tailwindcss.min.js"></script>'
-);
-
-// Garante viewport mobile adequado para Android (safe areas + sem zoom acidental ao tocar inputs)
-html = html.replace(
-  '<meta name="viewport" content="width=device-width, initial-scale=1.0" />',
-  '<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />\n  <meta name="theme-color" content="#020203" />'
-);
-
-fs.writeFileSync(dstHtml, html, 'utf8');
-console.log('www/index.html preparado com sucesso (' + Buffer.byteLength(html, 'utf8') + ' bytes)');
+const html = fs.readFileSync(path.join(wwwDir, 'index.html'), 'utf8');
+const build = /assets\/[^"]+\.js/.exec(html);
+console.log(`www sincronizado: ${files.length} arquivos de central/dist${build ? ` (bundle ${path.basename(build[0])})` : ''}`);

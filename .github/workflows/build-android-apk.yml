@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - 'index.html'
+      - 'central/**'
       - 'mobile/**'
       - '.github/workflows/build-android-apk.yml'
   workflow_dispatch:
@@ -27,13 +28,24 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: mobile/package-lock.json
+          cache-dependency-path: |
+            central/package-lock.json
+            mobile/package-lock.json
 
       - name: Configurar Java 21 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '21'
+
+      - name: Compilar a central do clube (bundle embutido no APK)
+        working-directory: central
+        run: |
+          npm ci
+          # Identificador do bundle: o hot-update compara este número com o pacote publicado no site.
+          BUILD=$(git show -s --format=%ct HEAD)
+          echo "CMC_BUNDLE_BUILD=$BUILD" >> "$GITHUB_ENV"
+          APP_BUILD="$BUILD" npm run build
 
       - name: Instalar dependências Capacitor e sincronizar App Web
         working-directory: mobile
@@ -81,13 +93,19 @@ jobs:
           fi
           cp "$RELEASE_APK" "dist-apk/Carniceiros-MC.apk"
           cp "$RELEASE_APK" "dist-apk/Carniceiros-MC-v1.0.${{ github.run_number }}.apk"
+          # Pacote do hot-update: index.html precisa ficar na raiz do zip (o app serve este diretório).
+          (cd central/dist && zip -qr ../../dist-apk/bundle-${CMC_BUNDLE_BUILD}.zip .)
+          sha256sum "dist-apk/bundle-${CMC_BUNDLE_BUILD}.zip" | cut -d' ' -f1 > "dist-apk/bundle-${CMC_BUNDLE_BUILD}.sha256"
           ls -lh dist-apk/
 
       - name: Salvar APK como Artifact do Actions
         uses: actions/upload-artifact@v4
         with:
           name: Carniceiros-MC-Android-APK
-          path: dist-apk/*.apk
+          path: |
+            dist-apk/*.apk
+            dist-apk/bundle-*.zip
+            dist-apk/bundle-*.sha256
 
       - name: Publicar APK no GitHub Releases
         shell: bash
@@ -101,9 +119,12 @@ jobs:
             '### Como instalar no Android:' \
             '1. Baixe o arquivo **Carniceiros-MC.apk** abaixo.' \
             '2. Toque no arquivo baixado e permita a instalação por esta fonte.' \
-            '3. Entre com o e-mail do clube e a senha que você recebeu; se precisar, use **Esqueci minha senha**.' \
+            '3. Entre com o e-mail do clube e a senha; se precisar, use **Esqueci minha senha**.' \
+            '' \
+            'Este APK se atualiza sozinho: quando a central do clube é publicada, o app baixa a nova versão e pede para reiniciar. Não precisa reinstalar.' \
             '' \
             '- Versão: `1.0.${{ github.run_number }}`' \
+            "- Bundle embutido: `${CMC_BUNDLE_BUILD}`" \
             '- Modo offline + anexos habilitados' > /tmp/release_notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" \
