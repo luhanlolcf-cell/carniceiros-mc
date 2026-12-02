@@ -241,6 +241,10 @@ body::after {
 }
 .hairline { border-color: var(--site-border); }
 
+/* O min-content de um texto com `truncate` é a linha inteira: sem isso o item empurra a coluna e a tela
+   passa a ter mais largura que o celular (Painel, Reuniões e Agenda cortavam no APK). */
+.grid > * { min-width: 0; }
+
 @keyframes fade-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(216, 54, 42, 0.55); } 70% { box-shadow: 0 0 0 9px rgba(216, 54, 42, 0); } }
 @keyframes ember-drift { 0% { transform: translateY(0) scale(1); opacity: .5; } 50% { transform: translateY(-14px) scale(1.06); opacity: .85; } 100% { transform: translateY(0) scale(1); opacity: .5; } }
