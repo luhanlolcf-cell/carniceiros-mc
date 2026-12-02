@@ -160,7 +160,8 @@ function Shell() {
         </div>
       </header>
 
-      <main className="min-w-0 px-4 pt-5 pb-24 sm:px-6 lg:px-8 lg:pb-10">
+      {/* pb-32: além do menu fixo, sobra a faixa onde o selo da plataforma fica depois de empurrado para cima. */}
+      <main className="min-w-0 px-4 pt-5 pb-32 sm:px-6 lg:px-8 lg:pb-10">
         <div className="mx-auto max-w-6xl">
           {appUpdate && appUpdatePhase === 'ready' && (
             <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber/40 bg-amber/10 px-4 py-3">

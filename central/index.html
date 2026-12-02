@@ -15,6 +15,30 @@
 </head>
 <body>
   <div id="root"></div>
+  <script>
+    // A plataforma injeta a marca d'água no canto inferior direito, que no celular cai em cima do menu.
+    // Ela protege o próprio estilo com !important dentro do shadow DOM, então o ajuste entra por lá,
+    // como um <style> acrescentado depois (mesma origem, mesma força, posição vence). O selo segue visível.
+    (function () {
+      var ESTREITA = window.matchMedia('(max-width: 1023px)');
+      var ACIMA_DO_MENU = ':host{inset:auto max(10px, env(safe-area-inset-right)) calc(74px + env(safe-area-inset-bottom)) auto !important}';
+      var ajustar = function () {
+        var selo = document.getElementById('qoder-sites-watermark');
+        var raiz = selo && selo.shadowRoot;
+        if (!raiz) return;
+        var estilo = raiz.getElementById('cmc-posicao');
+        if (!estilo) {
+          estilo = document.createElement('style');
+          estilo.id = 'cmc-posicao';
+          raiz.append(estilo);
+        }
+        estilo.textContent = ESTREITA.matches ? ACIMA_DO_MENU : '';
+      };
+      new MutationObserver(ajustar).observe(document.documentElement, { childList: true });
+      ESTREITA.addEventListener('change', ajustar);
+      if (document.readyState !== 'loading') ajustar();
+    })();
+  </script>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>
