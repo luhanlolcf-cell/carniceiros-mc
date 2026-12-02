@@ -121,11 +121,10 @@ jobs:
             '2. Toque no arquivo baixado e permita a instalação por esta fonte.' \
             '3. Entre com o e-mail do clube e a senha; se precisar, use **Esqueci minha senha**.' \
             '' \
-            'Este APK se atualiza sozinho: quando a central do clube é publicada, o app baixa a nova versão e pede para reiniciar. Não precisa reinstalar.' \
+            'Este APK abre a central publicada no site do clube, então você usa sempre a versão mais recente sem reinstalar nada. Precisa de internet.' \
             '' \
             '- Versão: `1.0.${{ github.run_number }}`' \
-            "- Bundle embutido: `${CMC_BUNDLE_BUILD}`" \
-            '- Modo offline + anexos habilitados' > /tmp/release_notes.md
+            '- Requer internet (a tela é o próprio site do clube)' > /tmp/release_notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" \
               dist-apk/Carniceiros-MC.apk \

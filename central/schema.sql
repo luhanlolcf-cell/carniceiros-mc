@@ -113,7 +113,8 @@ CREATE INDEX users_owner_idx ON app.users (owner_id);
 CREATE TABLE app.sessions (
   token_digest text PRIMARY KEY,
   user_id uuid NOT NULL REFERENCES app.users (id),
-  client text NOT NULL DEFAULT 'web',
+  -- Coluna adicionada em produção: a migração da plataforma não aceita padrão em coluna nova, então o Function trata vazio como 'web'.
+  client text,
   created_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL,
   revoked_at timestamptz

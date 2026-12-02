@@ -8,6 +8,7 @@
     "adjustMarginsForEdgeToEdge": "auto"
   },
   "server": {
-    "androidScheme": "https"
+    "androidScheme": "https",
+    "url": "https://carniceiros-mc-cijutnkxpsw.qoder.website"
   }
 }

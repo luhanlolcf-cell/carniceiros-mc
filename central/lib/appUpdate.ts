@@ -11,8 +11,14 @@ type UpdaterPlugin = {
   confirm?: () => Promise<unknown>;
 };
 
+// O hot-update só existe quando o bundle é servido de dentro do APK (https://localhost).
+// Com server.url o app carrega o próprio site, então a origem já é a do site e não há pacote para trocar.
+const bundleServedLocally = (): boolean => {
+  try { return /^https?:\/\/localhost(:\d+)?$/.test(globalThis.location?.origin ?? ''); } catch { return false; }
+};
+
 const updater = (): UpdaterPlugin | null => {
-  if (!isNativeApp()) return null;
+  if (!isNativeApp() || !bundleServedLocally()) return null;
   const plugins = (globalThis as { Capacitor?: { Plugins?: Record<string, UpdaterPlugin | undefined> } }).Capacitor?.Plugins;
   return plugins?.AppUpdater ?? null;
 };
