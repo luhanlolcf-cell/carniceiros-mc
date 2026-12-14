@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, ChevronLeft, ChevronRight, Clock, Droplets, FileDown, FileText, Home, Info, Link2, Share2, Sparkles, Trash2, Upload, Wifi, XCircle, Zap } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { Beer, CheckCircle2, ChevronLeft, ChevronRight, Clock, Droplets, FileDown, FileText, Home, Info, Link2, Plus, Share2, Sparkles, Trash2, Upload, Wifi, XCircle, Zap } from 'lucide-react';
 import { toast } from 'sonner';
 import { useClub } from '@/store';
 import { backendUrl, fetchBlob } from '@/api';
-import { CONTAS_CATEGORIAS, CONTAS_SLUG, CONTAS_STATUS, type Conta, type ContaLeitura, type ContaStatus } from '@/types';
+import { CONTAS_CATEGORIAS, CONTAS_SLUG, CONTAS_STATUS, type Conta, type ContaLeitura, type ContaNota, type ContaStatus } from '@/types';
 import { CONTAS_STATUS_META, brl, competenciaLabel, contaHue, currentCompetencia, marcarSaida, parseBRL, shiftCompetencia } from '@/lib/format';
 import { baixarBlob, compartilharPdf, gerarContasPdf, montarContas } from '@/lib/contasPdf';
 import { PageHeader, Pill } from '@/components/common';
@@ -55,52 +55,38 @@ function Comprovante({ categoria, url, blob, erro }: { categoria: string; url: s
   );
 }
 
-type ContaCardProps = {
-  categoria: string;
-  competencia: string;
-  row: Conta | undefined;
-  saving: boolean;
-  onPatch: (patch: Partial<Conta>) => Promise<unknown>;
+// Anexar e ler com a IA é o mesmo fluxo do comprovante fixo e da nota avulsa. Compartilhado de propósito:
+// a prévia do PDF, o arquivo que já está em mãos e o estado de leitura têm detalhes que não podem divergir.
+function usoAnexoIA({ nome, temAnexo, anexourl, onAttach, onLer }: {
+  nome: string;
+  temAnexo: boolean;
+  anexourl: string;
   onAttach: (file: File) => Promise<unknown>;
   onLer: (anexo?: Blob) => Promise<ContaLeitura | null>;
-  onRemove: () => Promise<unknown>;
-};
-
-function ContaCard({ categoria, competencia, row, saving, onPatch, onAttach, onLer, onRemove }: ContaCardProps) {
-  const Icon = ICONE[categoria] ?? Info;
-  const hue = contaHue(categoria);
+}) {
   const file = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [lendo, setLendo] = useState(false);
   const [leitura, setLeitura] = useState<ContaLeitura | null>(null);
   const [anexo, setAnexo] = useState<Blob | null>(null);
   const [anexoErro, setAnexoErro] = useState(false);
-  const slug = CONTAS_SLUG[categoria];
-  const anexourl = slug ? backendUrl(`/api/contas/${slug}/${competencia}/comprovante?v=${row?.comprovante_version ?? 0}`) : '';
-  const status = row?.status ?? 'pendente';
-  const meta = CONTAS_STATUS_META[status];
-  const vencimento = row?.vencimento ?? '';
-  const valorTexto = row?.valor_cents === null || row?.valor_cents === undefined ? '' : brl(row.valor_cents);
-  const hoje = new Date().toISOString().slice(0, 10);
-  const vencido = !!vencimento && vencimento < hoje;
-  const ocupado = saving || lendo;
 
   // A prévia do anexo é lida uma vez por versão: serve para exibir a foto e rasterizar o PDF.
   useEffect(() => {
     setAnexo(null);
     setAnexoErro(false);
-    if (!row?.has_comprovante || !slug) return;
+    if (!temAnexo || !anexourl) return;
     let ativo = true;
     void fetchBlob(anexourl).then(blob => { if (ativo) setAnexo(blob); }).catch(() => { if (ativo) setAnexoErro(true); });
     return () => { ativo = false; };
-  }, [slug, anexourl, row?.has_comprovante, competencia]);
+  }, [anexourl, temAnexo]);
 
   const ler = async (fonte?: Blob) => {
     setLendo(true);
     try {
       const resultado = await onLer(fonte ?? anexo ?? undefined);
       setLeitura(resultado);
-      if (resultado) toast.success(`IA leu o comprovante de ${categoria}.`);
+      if (resultado) toast.success(`IA leu ${nome}.`);
     } catch { /* o store explica a falha */ }
     finally { setLendo(false); }
   };
@@ -116,6 +102,90 @@ function ContaCard({ categoria, competencia, row, saving, onPatch, onAttach, onL
     } catch { /* o store explica a falha */ }
     finally { setUploading(false); if (file.current) file.current.value = ''; }
   };
+
+  return { file, uploading, lendo, leitura, anexo, anexoErro, anexar, ler };
+}
+
+function BotoesStatus({ nome, status, disabled, onPick }: { nome: string; status: ContaStatus; disabled: boolean; onPick: (s: ContaStatus) => void }) {
+  return (
+    <div className="flex flex-wrap gap-1" role="group" aria-label={`Situação de ${nome}`}>
+      {CONTAS_STATUS.map(s => {
+        const item = CONTAS_STATUS_META[s];
+        const ativo = status === s;
+        return (
+          <button key={s} disabled={disabled} onClick={() => onPick(s)}
+            className={cn('rounded-md border px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide transition-colors',
+              ativo ? '' : 'border-border text-muted-foreground hover:border-amber/50 hover:text-bone')}
+            style={ativo ? { borderColor: item.hue, background: `color-mix(in srgb, ${item.hue} 18%, transparent)`, color: item.hue } : undefined}>
+            {item.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function LinhaLeitura({ leitura }: { leitura: ContaLeitura }) {
+  return (
+    <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-steel">
+      <Sparkles className="size-3.5 shrink-0" />
+      <span className="font-semibold uppercase tracking-wide">IA:</span>
+      {leitura.valor_cents !== null && <span>R$ {brl(leitura.valor_cents)}</span>}
+      {leitura.vencimento && <span>· venc. {dia(leitura.vencimento)}</span>}
+      {leitura.pago && <span>· pago{leitura.pago_em ? ` em ${dia(leitura.pago_em)}` : ''}</span>}
+      {leitura.favorecido && <span>· {leitura.favorecido}</span>}
+    </p>
+  );
+}
+
+function ControlesAnexo({ temAnexo, uploading, lendo, ocupado, rotulo, file, onAnexar, onLer, onRemover, onEscolher }: {
+  temAnexo: boolean; uploading: boolean; lendo: boolean; ocupado: boolean; rotulo: string;
+  file: RefObject<HTMLInputElement | null>;
+  onAnexar: () => void; onLer: () => void; onRemover: () => void; onEscolher: (file: File) => void;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Button variant="outline" size="sm" disabled={ocupado || uploading} onClick={onAnexar}>
+        {uploading ? <Clock className="size-4 animate-pulse" /> : <Upload className="size-4" />} {temAnexo ? 'Trocar' : 'Anexar'}
+      </Button>
+      {temAnexo && (
+        <Button variant="outline" size="sm" disabled={ocupado || uploading} onClick={onLer} title="A IA lê o arquivo anexado — a foto direto, ou a primeira página do PDF convertida em imagem neste aparelho — e preenche valor, data e situação sem apagar o que você já digitou">
+          <Sparkles className={cn('size-4', lendo && 'animate-pulse')} /> {lendo ? 'Lendo…' : 'Ler com IA'}
+        </Button>
+      )}
+      {temAnexo && <Button variant="ghost" size="sm" disabled={ocupado || uploading} onClick={onRemover}><Trash2 className="size-4" /> Remover</Button>}
+      <input ref={file} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className="hidden" aria-label={`Anexar arquivo de ${rotulo}`}
+        onChange={e => { const picked = e.target.files?.[0]; if (picked) onEscolher(picked); }} />
+    </div>
+  );
+}
+
+type ContaCardProps = {
+  categoria: string;
+  competencia: string;
+  row: Conta | undefined;
+  saving: boolean;
+  onPatch: (patch: Partial<Conta>) => Promise<unknown>;
+  onAttach: (file: File) => Promise<unknown>;
+  onLer: (anexo?: Blob) => Promise<ContaLeitura | null>;
+  onRemove: () => Promise<unknown>;
+};
+
+function ContaCard({ categoria, competencia, row, saving, onPatch, onAttach, onLer, onRemove }: ContaCardProps) {
+  const Icon = ICONE[categoria] ?? Info;
+  const hue = contaHue(categoria);
+  const slug = CONTAS_SLUG[categoria];
+  const anexourl = slug ? backendUrl(`/api/contas/${slug}/${competencia}/comprovante?v=${row?.comprovante_version ?? 0}`) : '';
+  const { file, uploading, lendo, leitura, anexo, anexoErro, anexar, ler } = usoAnexoIA({
+    nome: `o comprovante de ${categoria}`, temAnexo: !!row?.has_comprovante && !!slug, anexourl, onAttach, onLer,
+  });
+  const status = row?.status ?? 'pendente';
+  const meta = CONTAS_STATUS_META[status];
+  const vencimento = row?.vencimento ?? '';
+  const valorTexto = row?.valor_cents === null || row?.valor_cents === undefined ? '' : brl(row.valor_cents);
+  const hoje = new Date().toISOString().slice(0, 10);
+  const vencido = !!vencimento && vencimento < hoje;
+  const ocupado = saving || lendo;
 
   return (
     <div className={cn('panel flex flex-col gap-3 p-4 transition-opacity', (ocupado || uploading) && 'opacity-70')}>
@@ -152,20 +222,7 @@ function ContaCard({ categoria, competencia, row, saving, onPatch, onAttach, onL
         </label>
       </div>
 
-      <div className="flex flex-wrap gap-1" role="group" aria-label={`Situação de ${categoria} em ${competenciaLabel(competencia)}`}>
-        {CONTAS_STATUS.map(s => {
-          const item = CONTAS_STATUS_META[s];
-          const ativo = status === s;
-          return (
-            <button key={s} disabled={ocupado} onClick={() => void onPatch({ status: s })}
-              className={cn('rounded-md border px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide transition-colors',
-                ativo ? '' : 'border-border text-muted-foreground hover:border-amber/50 hover:text-bone')}
-              style={ativo ? { borderColor: item.hue, background: `color-mix(in srgb, ${item.hue} 18%, transparent)`, color: item.hue } : undefined}>
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
+      <BotoesStatus nome={`${categoria} em ${competenciaLabel(competencia)}`} status={status} disabled={ocupado} onPick={s => void onPatch({ status: s })} />
 
       <Input key={`${categoria}:${competencia}:obs:${row?.observacao ?? ''}`} defaultValue={row?.observacao ?? ''} disabled={ocupado}
         placeholder="Observação (opcional)" aria-label={`Observação de ${categoria}`} className="h-8 text-xs"
@@ -176,47 +233,127 @@ function ContaCard({ categoria, competencia, row, saving, onPatch, onAttach, onL
         {row?.has_comprovante && slug
           ? <Comprovante key={anexourl} categoria={categoria} url={anexourl} blob={anexo} erro={anexoErro} />
           : <p className="text-xs text-muted-foreground">Sem comprovante anexado neste mês.</p>}
-        {leitura && (
-          <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-steel">
-            <Sparkles className="size-3.5 shrink-0" />
-            <span className="font-semibold uppercase tracking-wide">IA:</span>
-            {leitura.valor_cents !== null && <span>R$ {brl(leitura.valor_cents)}</span>}
-            {leitura.vencimento && <span>· venc. {dia(leitura.vencimento)}</span>}
-            {leitura.pago && <span>· pago{leitura.pago_em ? ` em ${dia(leitura.pago_em)}` : ''}</span>}
-            {leitura.favorecido && <span>· {leitura.favorecido}</span>}
-          </p>
-        )}
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button variant="outline" size="sm" disabled={ocupado || uploading} onClick={() => file.current?.click()}>
-            {uploading ? <Clock className="size-4 animate-pulse" /> : <Upload className="size-4" />} {row?.has_comprovante ? 'Trocar' : 'Anexar'}
-          </Button>
-          {row?.has_comprovante && (
-            <Button variant="outline" size="sm" disabled={ocupado || uploading} onClick={() => void ler()} title="A IA lê o comprovante — a foto direto, ou a primeira página do PDF convertida em imagem neste aparelho — e preenche valor, vencimento e situação">
-              <Sparkles className={cn('size-4', lendo && 'animate-pulse')} /> {lendo ? 'Lendo…' : 'Ler com IA'}
-            </Button>
-          )}
-          {row?.has_comprovante && <Button variant="ghost" size="sm" disabled={ocupado || uploading} onClick={() => void onRemove()}>
-            <Trash2 className="size-4" /> Remover
-          </Button>}
-          <input ref={file} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" className="hidden" aria-label={`Anexar comprovante de ${categoria}`}
-            onChange={e => void anexar(e.target.files?.[0])} />
-        </div>
+        {leitura && <LinhaLeitura leitura={leitura} />}
+        <ControlesAnexo temAnexo={!!row?.has_comprovante} uploading={uploading} lendo={lendo} ocupado={ocupado} file={file}
+          onAnexar={() => file.current?.click()} onLer={() => void ler()} onRemover={() => void onRemove()}
+          onEscolher={picked => void anexar(picked)} rotulo={categoria} />
         {lendo && <p className="text-[11px] text-muted-foreground">Lendo o comprovante — pode levar até um minuto.</p>}
       </div>
     </div>
   );
 }
 
+// Nota avulsa do mês (bebida do rolê e qualquer outra despesa): nome livre e uma linha por compra.
+function NotaCard({ nota }: { nota: ContaNota }) {
+  const { patchNota, anexarNota, lerNota, removerAnexoNota, removeNota } = useClub();
+  const [salvando, setSalvando] = useState(false);
+  const [pedindo, setPedindo] = useState(false);
+  const anexourl = nota.has_arquivo ? backendUrl(`/api/contas/notas/${nota.id}/arquivo?v=${nota.arquivo_version ?? 0}`) : '';
+  const { file, uploading, lendo, leitura, anexo, anexoErro, anexar, ler } = usoAnexoIA({
+    nome: `a nota “${nota.titulo}”`,
+    temAnexo: !!nota.has_arquivo,
+    anexourl,
+    onAttach: picked => anexarNota(nota.id ?? '', picked),
+    onLer: fonte => lerNota(nota.id ?? '', fonte),
+  });
+  const status = nota.status ?? 'pendente';
+  const meta = CONTAS_STATUS_META[status];
+  const valorTexto = nota.valor_cents === null || nota.valor_cents === undefined ? '' : brl(nota.valor_cents);
+  const ocupado = salvando || lendo || uploading;
+
+  const marcar = async (patch: Partial<ContaNota>) => {
+    setSalvando(true);
+    try { await patchNota(nota.id ?? '', patch); }
+    catch { /* o store explica o erro */ }
+    finally { setSalvando(false); }
+  };
+
+  // Excluir leva o arquivo junto e não tem desfazer: o botão pede o segundo toque.
+  const excluir = async () => {
+    if (!pedindo) { setPedindo(true); return; }
+    setSalvando(true);
+    try { await removeNota(nota.id ?? ''); }
+    catch { setPedindo(false); }
+    finally { setSalvando(false); }
+  };
+
+  return (
+    <div className={cn('panel flex flex-col gap-3 border-amber/25 p-4 transition-opacity', ocupado && 'opacity-70')}>
+      <div className="flex items-start gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl border" style={{ borderColor: 'color-mix(in srgb, var(--amber) 40%, transparent)', background: 'color-mix(in srgb, var(--amber) 14%, transparent)', color: 'var(--amber)' }}>
+          <Beer className="size-5" />
+        </span>
+        <Input key={`titulo:${nota.id}:${nota.titulo}`} defaultValue={nota.titulo} disabled={ocupado} maxLength={80}
+          aria-label="Nome da nota" placeholder="Ex.: Cerveja do rolê da sede"
+          className="h-8 min-w-0 flex-1 border-transparent bg-transparent px-1 font-display text-base text-bone focus-visible:border-border"
+          onBlur={e => {
+            const v = e.target.value.trim();
+            if (!v) { e.target.value = nota.titulo; toast.error('Dê um nome para a nota.'); return; }
+            if (v === nota.titulo) return;
+            void marcar({ titulo: v });
+          }}
+          onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+        <Pill hue={meta.hue}>{meta.label}</Pill>
+      </div>
+
+      <div className="grid grid-cols-2 gap-2">
+        <label className="grid gap-1">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Valor</span>
+          <Input key={`valor:${nota.id}:${nota.valor_cents ?? 'v'}`} defaultValue={valorTexto} disabled={ocupado} inputMode="decimal"
+            placeholder="R$ 0,00" aria-label={`Valor da nota ${nota.titulo}`} className="h-9 text-sm"
+            onBlur={e => {
+              const cents = parseBRL(e.target.value);
+              if (cents === undefined) { toast.error('Valor inválido. Use algo como 640,00.'); e.target.value = valorTexto; return; }
+              if (cents === (nota.valor_cents ?? null)) return;
+              void marcar({ valor_cents: cents });
+            }}
+            onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+        </label>
+        <label className="grid gap-1">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Data da nota</span>
+          <Input type="date" value={nota.data ?? ''} disabled={ocupado} aria-label={`Data da nota ${nota.titulo}`} className="h-9 text-sm"
+            onChange={e => { if (e.target.value !== (nota.data ?? '')) void marcar({ data: e.target.value || null }); }} />
+        </label>
+      </div>
+
+      <BotoesStatus nome={`a nota ${nota.titulo}`} status={status} disabled={ocupado} onPick={s => void marcar({ status: s })} />
+
+      <Input key={`obs:${nota.id}:${nota.observacao ?? ''}`} defaultValue={nota.observacao ?? ''} disabled={ocupado}
+        placeholder="Observação (opcional)" aria-label={`Observação da nota ${nota.titulo}`} className="h-8 text-xs"
+        onBlur={e => { const v = e.target.value.trim(); if (v === (nota.observacao ?? '')) return; void marcar({ observacao: v || null }); }}
+        onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+
+      <div className="grid gap-2 border-t border-border/60 pt-3">
+        {nota.has_arquivo
+          ? <Comprovante key={anexourl} categoria={nota.titulo} url={anexourl} blob={anexo} erro={anexoErro} />
+          : <p className="text-xs text-muted-foreground">Sem arquivo anexado — mande a foto do cupom ou o PDF da nota.</p>}
+        {leitura && <LinhaLeitura leitura={leitura} />}
+        <ControlesAnexo temAnexo={!!nota.has_arquivo} uploading={uploading} lendo={lendo} ocupado={ocupado} file={file} rotulo={nota.titulo}
+          onAnexar={() => file.current?.click()} onLer={() => void ler()} onRemover={() => void removerAnexoNota(nota.id ?? '')}
+          onEscolher={picked => void anexar(picked)} />
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button variant={pedindo ? 'default' : 'ghost'} size="sm" disabled={ocupado} onClick={() => void excluir()}>
+            <Trash2 className="size-4" /> {pedindo ? 'Confirmar exclusão' : 'Excluir nota'}
+          </Button>
+          {lendo && <p className="text-[11px] text-muted-foreground">Lendo a nota — pode levar até um minuto.</p>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function Contas() {
-  const { contas, canContas, setConta, attachComprovante, lerComprovante, removeComprovante, reloadContas } = useClub();
+  const { contas, notas, canContas, setConta, addNota, attachComprovante, lerComprovante, removeComprovante, reloadContas } = useClub();
   const hoje = currentCompetencia();
   const [competencia, setCompetencia] = useState(hoje);
   const [busy, setBusy] = useState<Set<string>>(new Set());
+  const [criando, setCriando] = useState(false);
   const [exportando, setExportando] = useState<'pdf' | 'share' | null>(null);
 
   useEffect(() => { void reloadContas(); }, [reloadContas]);
 
-  const linhas = useMemo(() => montarContas(contas, competencia), [contas, competencia]);
+  const notasDoMes = useMemo(() => notas.filter(n => n.competencia === competencia), [notas, competencia]);
+  const linhas = useMemo(() => montarContas(contas, competencia, notasDoMes), [contas, notasDoMes, competencia]);
   const porCategoria = useMemo(() => new Map(contas.filter(c => c.competencia === competencia).map(c => [c.categoria, c])), [contas, competencia]);
 
   const total = linhas.reduce((acc, l) => acc + (l.valor_cents ?? 0), 0);
@@ -229,6 +366,15 @@ export function Contas() {
     return base;
   }, [linhas]);
   const comprovantes = linhas.filter(l => l.comprovado).length;
+  const totalNotas = notasDoMes.reduce((acc, n) => acc + (n.valor_cents ?? 0), 0);
+
+  // A nota já entra com nome numerado e pode ser renomeada no próprio card: menos diálogo no celular.
+  const novaNota = async () => {
+    setCriando(true);
+    try { await addNota({ competencia, titulo: `Bebida ${notasDoMes.length + 1}` }); }
+    catch { /* o store explica o erro */ }
+    finally { setCriando(false); }
+  };
 
   const marcar = async (categoria: string, patch: Partial<Conta>) => {
     const atual = porCategoria.get(categoria);
@@ -271,7 +417,7 @@ export function Contas() {
 
   return (
     <div className="animate-fade-up">
-      <PageHeader title="Contas do clube" subtitle="Aluguel, água, luz e internet mês a mês, com comprovante e relatório em PDF para o WhatsApp."
+      <PageHeader title="Contas do clube" subtitle="Aluguel, água, luz e internet mês a mês, mais as notas de bebida que o mês pedir, com comprovante e relatório em PDF para o WhatsApp."
         actions={
           <>
             <div className="flex items-center gap-1.5">
@@ -289,7 +435,7 @@ export function Contas() {
 
       <div className="mb-4 flex items-start gap-2 rounded-lg border border-acid/40 bg-acid/10 px-3 py-2 text-xs text-bone">
         <Info className="mt-0.5 size-4 shrink-0 text-acid" />
-        <span>As quatro contas fixas seguem o mês. Marcar <strong>Pago</strong> sem valor mantém a despesa fora do total; o comprovante pode ser foto do recibo ou PDF. A IA lê o arquivo anexado — no PDF, a primeira página vira imagem no seu aparelho — e preenche valor, vencimento e situação sem apagar o que você já digitou.</span>
+        <span>As quatro contas fixas seguem o mês e as <strong>notas de bebida</strong> entram quantas você precisar — cada uma com nome, valor, data e arquivo próprios. Marcar <strong>Pago</strong> sem valor mantém a despesa fora do total; o comprovante pode ser foto do recibo ou PDF. A IA lê o arquivo anexado — no PDF, a primeira página vira imagem no seu aparelho — e preenche valor, data e situação sem apagar o que você já digitou.</span>
       </div>
 
       <div className="panel ember-border relative overflow-hidden p-4">
@@ -303,6 +449,11 @@ export function Contas() {
               <span className="inline-flex items-center gap-1 font-semibold" style={{ color: 'var(--blood)' }}><XCircle className="size-3.5" /> R$ {brl(aberto)} em aberto</span>
               <span className="text-muted-foreground">·</span>
               <span className="inline-flex items-center gap-1 font-semibold text-steel"><Link2 className="size-3.5" /> {comprovantes} comprovante{comprovantes === 1 ? '' : 's'}</span>
+              {notasDoMes.length > 0 && (
+                <span className="inline-flex items-center gap-1 font-semibold" style={{ color: 'var(--amber)' }}>
+                  <Beer className="size-3.5" /> R$ {brl(totalNotas)} em {notasDoMes.length} nota{notasDoMes.length === 1 ? '' : 's'} de bebida
+                </span>
+              )}
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
@@ -334,6 +485,24 @@ export function Contas() {
             onRemove={() => removeComprovante(categoria, competencia)} />
         ))}
       </div>
+
+      <section className="mt-6 grid gap-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="font-display text-xl text-bone">Notas de bebida</h2>
+            <p className="mt-0.5 text-xs text-muted-foreground">Cerveja, refrigerante, gelo: o que o mês consumiu, com nome próprio e quantas linhas a diretoria registrar. Tudo entra no total e no PDF.</p>
+          </div>
+          <Button variant="outline" size="sm" disabled={criando} onClick={() => void novaNota()}><Plus className="size-4" /> Adicionar nota</Button>
+        </div>
+        {notasDoMes.length === 0
+          ? (
+            <div className="panel flex flex-wrap items-center gap-3 border-dashed p-4 text-sm text-muted-foreground">
+              <Beer className="size-4 shrink-0 text-amber" />
+              <span>Nenhuma nota em {competenciaLabel(competencia)}. Toque em <strong className="text-bone">Adicionar nota</strong> para lançar a primeira — depois é só renomear e anexar o cupom.</span>
+            </div>
+          )
+          : <div className="grid gap-2.5 lg:grid-cols-2">{notasDoMes.map(nota => <NotaCard key={`${nota.id}:${competencia}`} nota={nota} />)}</div>}
+      </section>
     </div>
   );
 }

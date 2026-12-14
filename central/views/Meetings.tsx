@@ -2,13 +2,14 @@ import { useMemo, useState } from 'react';
 import { Plus, Search, Play, Pencil, Trash2, ChevronRight, MapPin, Clock, Gavel, X, ArrowUpDown } from 'lucide-react';
 import { useClub } from '@/store';
 import type { Meeting, MeetingStatus } from '@/types';
-import { MEETING_STATUS_META, fmtDateTime, kindHue } from '@/lib/format';
+import { ATTENDANCE_META, MEETING_STATUS_META, fmtDateTime, kindHue } from '@/lib/format';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 import { ConfirmDialog, EmptyState, KindTag, PageHeader, Pill } from '@/components/common';
 import { MeetingDialog } from '@/components/MeetingDialog';
+import { PresenceReasonDialog } from '@/components/PresenceReasonDialog';
 
 const FILTERS: { key: string; label: string }[] = [
   { key: 'Todas', label: 'Todas' }, { key: 'agendada', label: 'Agendadas' },
@@ -16,13 +17,22 @@ const FILTERS: { key: string; label: string }[] = [
 ];
 
 export function Meetings({ onOpen }: { onOpen: (id: string) => void }) {
-  const { meetings, deleteMeeting, canEdit } = useClub();
+  const { meetings, deleteMeeting, canEdit, me, attendance, confirmMeetingPresence, cancelMeetingPresence } = useClub();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('Todas');
   const [asc, setAsc] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
+  const [selfBusy, setSelfBusy] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<{ open: boolean; editing?: Meeting | null }>({ open: false });
+  const [reason, setReason] = useState<Meeting | null>(null);
   const [confirm, setConfirm] = useState<{ ids: string[] } | null>(null);
+
+  const markSelf = async (id: string, justificativa?: string) => {
+    setSelfBusy(prev => new Set(prev).add(id));
+    try { await (justificativa ? cancelMeetingPresence(id, justificativa) : confirmMeetingPresence(id)); }
+    catch { /* o store já exibe o erro */ }
+    finally { setSelfBusy(prev => { const n = new Set(prev); n.delete(id); return n; }); }
+  };
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -72,29 +82,47 @@ export function Meetings({ onOpen }: { onOpen: (id: string) => void }) {
             {list.map(m => {
               const meta = MEETING_STATUS_META[m.status as MeetingStatus];
               const live = m.status === 'em_andamento';
+              // Linhas de /api/attendance são do próprio usuário, então isso é a minha situação.
+              const mineStatus = attendance.find(a => a.meeting_id === m.id)?.status ?? null;
+              const canMark = !!me?.member_id && (m.status === 'agendada' || m.status === 'em_andamento');
+              const busySelf = selfBusy.has(m.id);
               return (
-                <div key={m.id} className={cn('panel group flex items-center gap-3 p-3.5 transition-colors hover:border-amber/40', live && 'ember-border border-blood/50', checked.has(m.id) && 'border-amber/60 bg-amber/5')}>
+                <div key={m.id} className={cn('panel group flex flex-wrap items-center gap-x-3 gap-y-2.5 p-3.5 transition-colors hover:border-amber/40', live && 'ember-border border-blood/50', checked.has(m.id) && 'border-amber/60 bg-amber/5')}>
                   {canEdit && <Checkbox checked={checked.has(m.id)} onCheckedChange={() => toggle(m.id)} aria-label={`Selecionar ${m.title}`} />}
-                  <button onClick={() => onOpen(m.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
-                    <span className="grid size-11 shrink-0 place-items-center rounded-xl" style={{ background: `color-mix(in srgb, ${kindHue(m.kind)} 15%, transparent)`, color: kindHue(m.kind) }}>
+                  <button onClick={() => onOpen(m.id)} className="flex min-w-0 flex-1 basis-[13rem] items-center gap-3 text-left">
+                    <span className="grid size-10 shrink-0 place-items-center rounded-xl sm:size-11" style={{ background: `color-mix(in srgb, ${kindHue(m.kind)} 15%, transparent)`, color: kindHue(m.kind) }}>
                       {live ? <Play className="size-5" /> : <Gavel className="size-5" />}
                     </span>
                     <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-center gap-2">
-                        <span className="truncate font-semibold text-bone">{m.title}</span>
-                        <KindTag kind={m.kind} />
-                      </span>
+                      <span className="line-clamp-2 font-semibold text-bone">{m.title}</span>
                       <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                        <span className="inline-flex items-center gap-1"><Clock className="size-3" />{fmtDateTime(m.scheduled_at)}</span>
-                        {m.location && <span className="inline-flex items-center gap-1"><MapPin className="size-3" />{m.location}</span>}
+                        <KindTag kind={m.kind} className="shrink-0" />
+                        <span className="inline-flex shrink-0 items-center gap-1"><Clock className="size-3" />{fmtDateTime(m.scheduled_at)}</span>
+                        {m.location && <span className="inline-flex min-w-0 basis-full items-center gap-1 sm:basis-auto"><MapPin className="size-3 shrink-0" /><span className="truncate">{m.location}</span></span>}
                       </span>
                     </span>
                   </button>
-                  <Pill hue={meta.hue} pulse={live}>{meta.label}</Pill>
-                  <div className="flex shrink-0 items-center gap-1">
-                    {canEdit && <Button variant="ghost" size="icon-xs" aria-label="Editar" onClick={() => setDialog({ open: true, editing: m })}><Pencil /></Button>}
-                    {canEdit && <Button variant="ghost" size="icon-xs" aria-label="Excluir" className="text-danger hover:text-danger" onClick={() => setConfirm({ ids: [m.id] })}><Trash2 /></Button>}
-                    <Button variant="ghost" size="icon-xs" aria-label="Abrir reunião" onClick={() => onOpen(m.id)}><ChevronRight /></Button>
+                  <div className="ml-auto flex shrink-0 items-center gap-2 sm:ml-0">
+                    {canMark && (
+                      <span className="flex items-center gap-1">
+                        {(['presente', 'ausente'] as const).map(s => {
+                          const active = mineStatus === s; const hue = ATTENDANCE_META[s].hue;
+                          return (
+                            <button key={s} disabled={busySelf} onClick={() => s === 'ausente' ? setReason(m) : void markSelf(m.id)} aria-label={`${ATTENDANCE_META[s].label} na reunião ${m.title}`}
+                              className={cn('min-h-8 rounded-md border px-2 text-[11px] font-semibold transition-colors disabled:opacity-60', active ? 'border-transparent' : 'border-border text-muted-foreground hover:text-bone')}
+                              style={active ? { background: `color-mix(in srgb, ${hue} 20%, transparent)`, color: hue, borderColor: `color-mix(in srgb, ${hue} 50%, transparent)` } : undefined}>
+                              {ATTENDANCE_META[s].label}
+                            </button>
+                          );
+                        })}
+                      </span>
+                    )}
+                    <Pill hue={meta.hue} pulse={live}>{meta.label}</Pill>
+                    <div className="flex items-center gap-1">
+                      {canEdit && <Button variant="ghost" size="icon-sm" aria-label="Editar" onClick={() => setDialog({ open: true, editing: m })}><Pencil /></Button>}
+                      {canEdit && <Button variant="ghost" size="icon-sm" aria-label="Excluir" className="text-danger hover:text-danger" onClick={() => setConfirm({ ids: [m.id] })}><Trash2 /></Button>}
+                      <Button variant="ghost" size="icon-sm" aria-label="Abrir reunião" onClick={() => onOpen(m.id)}><ChevronRight /></Button>
+                    </div>
                   </div>
                 </div>
               );
@@ -102,6 +130,8 @@ export function Meetings({ onOpen }: { onOpen: (id: string) => void }) {
           </div>}
 
       <MeetingDialog open={dialog.open} onOpenChange={v => setDialog(d => ({ ...d, open: v }))} editing={dialog.editing} onCreated={m => onOpen(m.id)} />
+      <PresenceReasonDialog open={!!reason} onOpenChange={v => !v && setReason(null)} meetingTitle={reason?.title ?? ''}
+        onSubmit={j => reason ? markSelf(reason.id, j) : undefined} />
       <ConfirmDialog open={!!confirm} onOpenChange={v => !v && setConfirm(null)} destructive
         title={confirm && confirm.ids.length > 1 ? `Excluir ${confirm.ids.length} reuniões?` : 'Excluir reunião?'}
         description="A reunião, a pauta e a chamada serão removidas. Esta ação não pode ser desfeita."

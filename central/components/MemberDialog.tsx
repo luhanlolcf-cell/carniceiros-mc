@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useClub } from '@/store';
-import { MEMBER_ROLES, type Member } from '@/types';
+import { MEMBER_CARGOS, MEMBER_FUNCOES, MEMBER_PATCHES, type Member, type MemberCargo, type MemberFuncao, type MemberPatch } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
@@ -13,16 +13,22 @@ export function MemberDialog({ open, onOpenChange, editing }: { open: boolean; o
   const { createMember, updateMember } = useClub();
   const [name, setName] = useState('');
   const [nickname, setNickname] = useState('');
-  const [role, setRole] = useState<string>('FULL PATCH');
+  // "none" é o sentinela do Select (Radix não aceita valor vazio); vira null ao salvar.
+  const [cargo, setCargo] = useState<MemberCargo>('GERAL');
+  const [funcao, setFuncao] = useState<MemberFuncao | 'none'>('none');
+  const [patch, setPatch] = useState<MemberPatch | 'none'>('none');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [active, setActive] = useState(true);
+  const [podeFiado, setPodeFiado] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (open) {
       setName(editing?.name ?? ''); setNickname(editing?.nickname ?? '');
-      setRole(editing?.role ?? 'FULL PATCH'); setPhone(editing?.phone ?? ''); setEmail(editing?.email ?? ''); setActive(editing?.active ?? true);
+      setCargo(editing?.cargo ?? 'GERAL'); setFuncao(editing?.funcao ?? 'none'); setPatch(editing?.patch ?? 'none');
+      setPhone(editing?.phone ?? ''); setEmail(editing?.email ?? ''); setActive(editing?.active ?? true);
+      setPodeFiado(editing?.pode_fiado === true);
     }
   }, [open, editing]);
 
@@ -30,7 +36,11 @@ export function MemberDialog({ open, onOpenChange, editing }: { open: boolean; o
     if (!name.trim()) { toast.error('Informe o nome do membro.'); return; }
     setBusy(true);
     try {
-      const data = { name: name.trim(), nickname: nickname.trim() || null, role, phone: phone.trim() || null, email: email.trim() || null, active };
+      const data = {
+        name: name.trim(), nickname: nickname.trim() || null,
+        cargo, funcao: funcao === 'none' ? null : funcao, patch: patch === 'none' ? null : patch,
+        phone: phone.trim() || null, email: email.trim() || null, active, pode_fiado: podeFiado,
+      };
       if (editing) await updateMember(editing.id, data);
       else await createMember(data);
       onOpenChange(false);
@@ -57,13 +67,33 @@ export function MemberDialog({ open, onOpenChange, editing }: { open: boolean; o
               <Input value={phone} onChange={e => setPhone(e.target.value)} placeholder="(11) 99999-0000" />
             </Field>
           </div>
-          <Field label="Cargo / função">
-            <Select value={role} onValueChange={setRole}>
+          <Field label="Cargo" hint="DIRETORIA e CONSELHO editam a agenda e o estoque; GERAL apenas consulta.">
+            <Select value={cargo} onValueChange={v => setCargo(v as MemberCargo)}>
               <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
-              <SelectContent>{MEMBER_ROLES.map(r => <SelectItem key={r} value={r}>{r}</SelectItem>)}</SelectContent>
+              <SelectContent>{MEMBER_CARGOS.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
-          <Field label="E-mail" hint="Recebe a agenda por e-mail quando um novo evento é adicionado.">
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Função" hint="MENSALIDADE libera o lançamento de pagamentos.">
+              <Select value={funcao} onValueChange={v => setFuncao(v as MemberFuncao | 'none')}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Sem função</SelectItem>
+                  {MEMBER_FUNCOES.map(f => <SelectItem key={f} value={f}>{f}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label="Situação do patch">
+              <Select value={patch} onValueChange={v => setPatch(v as MemberPatch | 'none')}>
+                <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Não informada</SelectItem>
+                  {MEMBER_PATCHES.map(p => <SelectItem key={p} value={p}>{p}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </Field>
+          </div>
+          <Field label="E-mail" hint="Recebe a agenda por e-mail quando a data é divulgada (festa ou evento fixado).">
             <Input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="membro@email.com" />
           </Field>
           <div className="flex items-center justify-between rounded-lg border border-border bg-muted/30 px-3 py-2.5">
@@ -72,6 +102,13 @@ export function MemberDialog({ open, onOpenChange, editing }: { open: boolean; o
               <div className="text-xs text-muted-foreground">Inativos não entram na chamada por padrão.</div>
             </div>
             <Switch checked={active} onCheckedChange={setActive} />
+          </div>
+          <div className="flex items-center justify-between rounded-lg border border-border bg-muted/30 px-3 py-2.5">
+            <div>
+              <div className="text-sm font-medium text-bone">Lança o fiado do bar</div>
+              <div className="text-xs text-muted-foreground">Marca e acerta o caderno de todos os integrantes.</div>
+            </div>
+            <Switch checked={podeFiado} onCheckedChange={setPodeFiado} />
           </div>
         </div>
         <DialogFooter>

@@ -1,5 +1,5 @@
 import { CONTAS_STATUS_META, brl, competenciaLabel } from '@/lib/format';
-import { CONTAS_CATEGORIAS, CONTAS_STATUS, type Conta, type ContaStatus } from '@/types';
+import { CONTAS_CATEGORIAS, CONTAS_STATUS, type Conta, type ContaNota, type ContaStatus } from '@/types';
 import type { jsPDF as JsPdfDoc } from 'jspdf';
 
 export { baixarBlob, compartilharPdf } from '@/lib/mensalidadePdf';
@@ -81,8 +81,9 @@ function cabecalhoTabela(doc: JsPdfDoc, y: number) {
   }
 }
 
-export function montarContas(contas: Conta[], competencia: string): LinhaConta[] {
-  return CONTAS_CATEGORIAS.map(categoria => {
+// As notas avulsas entram como linhas do mês: o relatório é o gasto total do clube, não só as fixas.
+export function montarContas(contas: Conta[], competencia: string, notas: ContaNota[] = []): LinhaConta[] {
+  const fixas = CONTAS_CATEGORIAS.map(categoria => {
     const row = contas.find(c => c.categoria === categoria && c.competencia === competencia);
     return {
       categoria,
@@ -93,6 +94,17 @@ export function montarContas(contas: Conta[], competencia: string): LinhaConta[]
       comprovado: row?.has_comprovante === true,
     };
   });
+  const extras = notas
+    .filter(n => n.competencia === competencia)
+    .map(n => ({
+      categoria: n.titulo,
+      vencimento: n.data,
+      valor_cents: n.valor_cents ?? null,
+      status: n.status,
+      observacao: n.observacao,
+      comprovado: n.has_arquivo === true,
+    }));
+  return [...fixas, ...extras];
 }
 
 export function resumirContas(linhas: LinhaConta[]): Omit<ResumoContas, 'competencia'> {

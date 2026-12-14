@@ -11,7 +11,7 @@ const FLYER_SYSTEM_PROMPT = [
   'Você é o leitor de panfletos do Carniceiros Moto Clube.',
   'Recebe a imagem de um panfleto/divulgação de evento e extrai os dados para a agenda do clube.',
   'Responda SOMENTE com um objeto JSON válido, sem markdown, sem cercas de código e sem texto extra.',
-  'Campos do JSON: title (string, nome do evento), kind (string, um de: Festa, Passeio, Reunião, Evento externo, Outro),',
+  'Campos do JSON: title (string, nome do evento), kind (string, um de: Festa, Passeio, Reunião, Evento externo, Open House, Outro),',
   'location (string, local/endereço/cidade), event_date (string YYYY-MM-DD), start_time (string HH:MM ou null),',
   'end_time (string HH:MM ou null), description (string, resumo curto em português com atrações/observações).',
   'Use null para qualquer campo que não esteja legível na imagem. Não invente dados. Datas no formato brasileiro devem ser convertidas para YYYY-MM-DD.',
@@ -98,7 +98,7 @@ function normalizeExtraction(value) {
   const str = v => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 500) : null);
   const title = str(value.title);
   if (!title) return null;
-  const kinds = ['Festa', 'Passeio', 'Reunião', 'Evento externo', 'Outro'];
+  const kinds = ['Festa', 'Passeio', 'Reunião', 'Evento externo', 'Open House', 'Outro'];
   const date = /^\d{4}-\d{2}-\d{2}$/.test(value.event_date ?? '') ? value.event_date : null;
   const time = v => (/^\d{2}:\d{2}$/.test(v ?? '') ? v : null);
   return {

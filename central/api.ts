@@ -116,6 +116,8 @@ const MESSAGES: Record<string, string> = {
   rate_limited: 'Muitas tentativas em pouco tempo. Aguarde alguns minutos e tente de novo.',
   whatsapp_unavailable: 'Não foi possível enviar ao WhatsApp agora. Tente novamente.',
   whatsapp_not_configured: 'O envio por WhatsApp ainda não foi configurado neste site.',
+  resumo_ja_enviado: 'O resumo deste mês já foi enviado ao grupo Contas. Envie novamente para repetir.',
+  resumo_enviando: 'Este resumo acabou de ser enviado ou está sendo enviado agora. Se falhou, aguarde algumas horas antes de tentar de novo.',
   email_unavailable: 'Não foi possível enviar os e-mails agora. Tente novamente.',
   email_not_configured: 'O envio por e-mail ainda não foi configurado neste site.',
   no_recipients: 'Nenhum membro ativo com e-mail cadastrado. Cadastre o e-mail dos membros antes de enviar.',

@@ -13,6 +13,27 @@ export function isNativeApp(): boolean {
   try { return cap()?.isNativePlatform?.() === true; } catch { return false; }
 }
 
+// Atalho instalado na tela inicial: iOS expõe navigator.standalone, Android/Chrome expõe display-mode.
+export function isStandalone(): boolean {
+  try {
+    if ((navigator as { standalone?: boolean }).standalone === true) return true;
+    return window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches;
+  } catch { return false; }
+}
+
+export type DeviceKind = 'iphone' | 'android' | 'desktop';
+
+export function platform(): DeviceKind {
+  try {
+    const ua = navigator.userAgent;
+    // iPadOS se apresenta como "Macintosh": só os pontos de toque denunciam que é iPhone/iPad.
+    if (/iPhone|iPad|iPod/.test(ua)) return 'iphone';
+    if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return 'iphone';
+    if (/Android/.test(ua)) return 'android';
+    return 'desktop';
+  } catch { return 'desktop'; }
+}
+
 // Build do bundle em execução: o hot-update compara com o manifesto publicado no site.
 export function bundleBuild(): number {
   const value = Number.parseInt(typeof __APP_BUILD__ === 'string' ? __APP_BUILD__ : '0', 10);

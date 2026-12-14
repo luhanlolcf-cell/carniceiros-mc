@@ -1,9 +1,9 @@
-import { useMemo, useState } from 'react';
-import { CalendarPlus, Sparkles, Plus, Search, MapPin, Clock, Pencil, Trash2, CalendarDays, X, MessageCircle, Mail, Check, Users, Gavel } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { CalendarPlus, Sparkles, Plus, Search, MapPin, Clock, Pencil, Trash2, CalendarDays, X, MessageCircle, Mail, MailCheck, Check, Users, Gavel, Flag, ClipboardCheck, ClipboardList, PenLine, Pin } from 'lucide-react';
 import { toast } from 'sonner';
 import { useClub } from '@/store';
 import { EVENT_KINDS, type ClubEvent, type Extraction, type MeetingStatus } from '@/types';
-import { fmtLongDateStr, fmtTime, kindHue, monthLabel, parseDateStr, relativeDay, toDateStr } from '@/lib/format';
+import { eventStarted, fmtLongDateStr, fmtTime, kindHue, monthLabel, parseDateStr, relativeDay, rsvpLocked, toDateStr } from '@/lib/format';
 import { message, requestBackend } from '@/api';
 import { Calendar } from '@/components/ui/calendar';
 import { Button } from '@/components/ui/button';
@@ -15,11 +15,15 @@ import { EmptyState, KindTag, PageHeader, Pill, ConfirmDialog, Spinner } from '@
 import { EventDialog, type EventDraft } from '@/components/EventDialog';
 import { FlyerDialog } from '@/components/FlyerDialog';
 import { EventRsvpDialog } from '@/components/EventRsvpDialog';
+import { EventChamadaDialog } from '@/components/EventChamadaDialog';
+import { PresenceReasonDialog } from '@/components/PresenceReasonDialog';
 
 type AgendaItem = ClubEvent & { isMeeting?: boolean; meetingStatus?: MeetingStatus };
 
-export function Agenda({ onOpenMeeting }: { onOpenMeeting?: (id: string) => void }) {
-  const { events, meetings, deleteEvent, bulkDeleteEvents, canEdit, canAgenda, canFlyer, me, rsvps, confirmPresence, cancelPresence } = useClub();
+const meetupOf = (e: Pick<ClubEvent, 'meetup_time' | 'meetup_location'>) => [e.meetup_time, e.meetup_location].filter(Boolean).join(' · ');
+
+export function Agenda({ onOpenMeeting, onOpenHistory }: { onOpenMeeting?: (id: string) => void; onOpenHistory?: () => void }) {
+  const { events, meetings, deleteEvent, bulkDeleteEvents, canEdit, canAgenda, canFlyer, canChamada, me, rsvps, attendance, confirmPresence, cancelPresence, justifyRsvp, confirmMeetingPresence, cancelMeetingPresence, reloadRsvps, reloadAttendance } = useClub();
   const [month, setMonth] = useState(() => { const d = new Date(); d.setDate(1); return d; });
   const [selected, setSelected] = useState<Date | undefined>(new Date());
   const [kindFilter, setKindFilter] = useState('Todos');
@@ -30,8 +34,15 @@ export function Agenda({ onOpenMeeting }: { onOpenMeeting?: (id: string) => void
   const [confirm, setConfirm] = useState<{ ids: string[] } | null>(null);
   const [sendingWhats, setSendingWhats] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
+  const [testingEmail, setTestingEmail] = useState(false);
   const [rsvpEvent, setRsvpEvent] = useState<ClubEvent | null>(null);
+  const [chamadaEvent, setChamadaEvent] = useState<ClubEvent | null>(null);
   const [selfBusy, setSelfBusy] = useState<Set<string>>(new Set());
+  const [reasonMeeting, setReasonMeeting] = useState<{ id: string; title: string } | null>(null);
+  const [reasonEvent, setReasonEvent] = useState<{ id: string; title: string; mode: 'cancelar' | 'justificar'; initial?: string } | null>(null);
+
+  // A presença pode ter mudado na sala de reunião: ao abrir a agenda, atualiza os próprios estados.
+  useEffect(() => { void reloadRsvps(); void reloadAttendance(); }, [reloadRsvps, reloadAttendance]);
 
   const items = useMemo<AgendaItem[]>(() => {
     const evs = events.map(e => ({ ...e, isMeeting: false }));
@@ -39,7 +50,7 @@ export function Agenda({ onOpenMeeting }: { onOpenMeeting?: (id: string) => void
       .filter(m => m.status === 'agendada' || m.status === 'em_andamento')
       .map(m => {
         const d = new Date(m.scheduled_at);
-        return { id: m.id, title: m.title, kind: 'Reunião', location: m.location, event_date: toDateStr(d), start_time: fmtTime(m.scheduled_at), end_time: null, description: null, source: 'manual' as const, flyer_id: null, isMeeting: true, meetingStatus: m.status };
+        return { id: m.id, title: m.title, kind: 'Reunião', location: m.location, meetup_location: null, meetup_time: null, event_date: toDateStr(d), start_time: fmtTime(m.scheduled_at), end_time: null, description: null, source: 'manual' as const, flyer_id: null, isMeeting: true, meetingStatus: m.status };
       });
     return [...evs, ...mts].sort((a, b) => a.event_date.localeCompare(b.event_date));
   }, [events, meetings]);
@@ -52,7 +63,7 @@ export function Agenda({ onOpenMeeting }: { onOpenMeeting?: (id: string) => void
 
   const matches = (e: AgendaItem) =>
     (kindFilter === 'Todos' || e.kind === kindFilter) &&
-    (!query.trim() || `${e.title} ${e.location ?? ''} ${e.description ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()));
+    (!query.trim() || `${e.title} ${e.location ?? ''} ${e.meetup_location ?? ''} ${e.description ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()));
 
   const selectedStr = selected ? toDateStr(selected) : null;
   const dayEvents = (selectedStr ? byDate[selectedStr] || [] : []).filter(matches);
@@ -87,19 +98,53 @@ export function Agenda({ onOpenMeeting }: { onOpenMeeting?: (id: string) => void
     }
   };
 
-  const toggleSelf = async (eventId: string, going: boolean) => {
+  const testEmail = async () => {
+    setTestingEmail(true);
+    try {
+      const r = await requestBackend('/api/email/teste', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+      toast.success(`Agenda de teste enviada para o seu e-mail (${r.count} evento(s)).`);
+    } catch (e) {
+      toast.error(message(e));
+    } finally {
+      setTestingEmail(false);
+    }
+  };
+
+  const toggleSelf = async (eventId: string, going: boolean, justificativa?: string) => {
     setSelfBusy(prev => new Set(prev).add(eventId));
-    try { await (going ? confirmPresence(eventId) : cancelPresence(eventId)); }
+    try { await (going ? confirmPresence(eventId) : cancelPresence(eventId, justificativa)); }
     catch { /* o store já exibe o erro */ }
     finally { setSelfBusy(prev => { const n = new Set(prev); n.delete(eventId); return n; }); }
   };
 
+  const justifySelf = async (eventId: string, justificativa: string) => {
+    setSelfBusy(prev => new Set(prev).add(eventId));
+    try { await justifyRsvp(eventId, justificativa); }
+    catch { /* o store já exibe o erro */ }
+    finally { setSelfBusy(prev => { const n = new Set(prev); n.delete(eventId); return n; }); }
+  };
+
+  const toggleSelfMeeting = async (meetingId: string, justificativa?: string) => {
+    setSelfBusy(prev => new Set(prev).add(meetingId));
+    try { await (justificativa ? cancelMeetingPresence(meetingId, justificativa) : confirmMeetingPresence(meetingId)); }
+    catch { /* o store já exibe o erro */ }
+    finally { setSelfBusy(prev => { const n = new Set(prev); n.delete(meetingId); return n; }); }
+  };
+
   const EventCard = ({ e }: { e: ClubEvent }) => {
-    const conf = rsvps.filter(r => r.event_id === e.id && r.status === 'confirmado');
-    const mine = me?.member_id ? rsvps.find(r => r.event_id === e.id && r.member_id === me.member_id) : undefined;
+    const meetup = meetupOf(e);
+    const rows = rsvps.filter(r => r.event_id === e.id);
+    const conf = rows.filter(r => r.status === 'confirmado');
+    const foram = rows.filter(r => r.presenca_real === 'foi').length;
+    const faltaram = rows.filter(r => r.presenca_real === 'nao_foi').length;
+    const mine = me?.member_id ? rows.find(r => r.member_id === me.member_id) : undefined;
     const going = mine?.status === 'confirmado';
+    const real = mine?.presenca_real ?? null;
+    const noShow = going && real === 'nao_foi';
     const busy = selfBusy.has(e.id);
-    const showFooter = conf.length > 0 || !!me?.member_id || canEdit;
+    const locked = rsvpLocked(e);
+    const started = eventStarted(e);
+    const showFooter = rows.length > 0 || !!me?.member_id || canEdit || canChamada;
     return (
     <div className={cn('panel group relative flex gap-3 p-3.5 transition-colors hover:border-amber/40', checked.has(e.id) && 'border-amber/60 bg-amber/5')}>
       <div className="flex flex-col items-center gap-2 pt-0.5">
@@ -109,26 +154,52 @@ export function Agenda({ onOpenMeeting }: { onOpenMeeting?: (id: string) => void
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
           <KindTag kind={e.kind} />
+          {e.fixado === true && <Pill hue="var(--amber)"><Pin className="size-3" /> FIXADOS</Pill>}
           {e.source === 'ia' && <Pill hue="var(--violet)"><Sparkles className="size-3" /> IA</Pill>}
         </div>
         <h3 className="mt-1.5 truncate font-semibold text-bone">{e.title}</h3>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           {(e.start_time || e.end_time) && <span className="inline-flex items-center gap-1"><Clock className="size-3" />{e.start_time || '—'}{e.end_time ? ` – ${e.end_time}` : ''}</span>}
           {e.location && <span className="inline-flex items-center gap-1"><MapPin className="size-3" />{e.location}</span>}
+          {meetup && <span className="inline-flex items-center gap-1 text-amber"><Flag className="size-3" />Encontro {meetup}</span>}
         </div>
         {e.description && <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground/90">{e.description}</p>}
         {showFooter && (
-          <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-border pt-2.5">
-            {conf.length > 0 && <Pill hue="var(--amber)"><Users className="size-3" /> {conf.length} confirmado(s)</Pill>}
-            {me?.member_id && (going
-              ? <span className="inline-flex items-center gap-1">
-                  <Pill hue="var(--acid)"><Check className="size-3" /> Você vai</Pill>
-                  <Button variant="ghost" size="sm" disabled={busy} onClick={() => void toggleSelf(e.id, false)}>Cancelar</Button>
-                </span>
-              : <Button variant="outline" size="sm" disabled={busy} onClick={() => void toggleSelf(e.id, true)}>
-                  {busy ? <Spinner className="size-4" /> : <Check className="size-4 text-acid" />} Estarei presente
+          <div className="mt-2.5 grid gap-2 border-t border-border pt-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              {started
+                ? <>
+                    {foram > 0 && <Pill hue="var(--acid)"><Check className="size-3" /> {foram} {foram === 1 ? 'foi' : 'foram'}</Pill>}
+                    {faltaram > 0 && <Pill hue="var(--blood)">{faltaram} {faltaram === 1 ? 'faltou' : 'faltaram'}</Pill>}
+                    {foram + faltaram === 0 && <Pill hue="var(--steel)">Presença não conferida</Pill>}
+                  </>
+                : conf.length > 0 && <Pill hue="var(--amber)"><Users className="size-3" /> {conf.length} confirmado(s)</Pill>}
+              {real === 'foi' && <Pill hue="var(--acid)"><Check className="size-3" /> Você foi</Pill>}
+              {real === 'nao_foi' && <Pill hue="var(--blood)">Você faltou</Pill>}
+              {!real && !started && going && <Pill hue="var(--acid)"><Check className="size-3" /> Você vai</Pill>}
+              {!real && !started && mine?.status === 'ausente' && <Pill hue="var(--blood)">Você não vai</Pill>}
+              {locked && !started && <span className="text-[11px] font-bold uppercase tracking-wide text-amber">Avisos encerrados</span>}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {me?.member_id && !locked && (going
+                ? <Button variant="ghost" size="sm" disabled={busy} onClick={() => setReasonEvent({ id: e.id, title: e.title, mode: 'cancelar' })}>Cancelar</Button>
+                : <Button variant="outline" size="sm" disabled={busy} onClick={() => void toggleSelf(e.id, true)}>
+                    {busy ? <Spinner className="size-4" /> : <Check className="size-4 text-acid" />} Estarei presente
+                  </Button>)}
+              {me?.member_id && locked && mine && (
+                <Button variant="outline" size="sm" disabled={busy} className={cn(noShow && 'border-blood/50 text-blood')}
+                  onClick={() => setReasonEvent({ id: e.id, title: e.title, mode: 'justificar', initial: mine.justificativa ?? '' })}>
+                  {busy ? <Spinner className="size-4" /> : <PenLine className="size-4" />} {mine.justificativa ? 'Alterar motivo' : 'Justificar falta'}
                 </Button>)}
-            {canEdit && <Button variant="ghost" size="sm" onClick={() => setRsvpEvent(e)}><Users className="size-4" /> Presenças</Button>}
+              {canEdit && <Button variant="ghost" size="sm" onClick={() => setRsvpEvent(e)}><Users className="size-4" /> Presenças</Button>}
+              {canChamada && started && <Button variant="ghost" size="sm" onClick={() => setChamadaEvent(e)}><ClipboardCheck className="size-4 text-acid" /> Conferir presença</Button>}
+            </div>
+            {mine?.justificativa && (
+              <p className="text-[11px] text-muted-foreground">
+                Motivo enviado: <span className="text-bone">{mine.justificativa}</span>
+                {mine.justificativa_tardia && <span className="ml-1 font-bold uppercase tracking-wide text-amber">tardia</span>}
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -142,7 +213,12 @@ export function Agenda({ onOpenMeeting }: { onOpenMeeting?: (id: string) => void
     );
   };
 
-  const MeetingCard = ({ e }: { e: AgendaItem }) => (
+  const MeetingCard = ({ e }: { e: AgendaItem }) => {
+    const mine = me?.member_id ? attendance.find(a => a.meeting_id === e.id) : undefined;
+    const going = mine?.status === 'presente';
+    const absent = mine?.status === 'ausente';
+    const busy = selfBusy.has(e.id);
+    return (
     <div className="panel flex gap-3 p-3.5">
       <div className="flex flex-col items-center gap-2 pt-0.5">
         <span className="w-1 self-stretch rounded-full" style={{ background: kindHue('Reunião'), minHeight: 28 }} />
@@ -157,25 +233,49 @@ export function Agenda({ onOpenMeeting }: { onOpenMeeting?: (id: string) => void
           {e.start_time && <span className="inline-flex items-center gap-1"><Clock className="size-3" />{e.start_time}</span>}
           {e.location && <span className="inline-flex items-center gap-1"><MapPin className="size-3" />{e.location}</span>}
         </div>
-        {onOpenMeeting && (
-          <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-border pt-2.5">
-            <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Reunião na estrutura de atas</span>
-            <Button variant="ghost" size="sm" onClick={() => onOpenMeeting(e.id)}><Gavel className="size-4" /> Abrir reunião</Button>
+        {(me?.member_id || onOpenMeeting) && (
+          <div className="mt-2.5 grid gap-2 border-t border-border pt-2.5">
+            {me?.member_id && (
+              <div className="flex flex-wrap items-center gap-2">
+                {going && <span className="inline-flex items-center gap-1"><Pill hue="var(--acid)"><Check className="size-3" /> Você vai</Pill></span>}
+                {absent && <Pill hue="var(--blood)">Ausente</Pill>}
+                {!going && (
+                  <Button variant="outline" size="sm" disabled={busy} onClick={() => void toggleSelfMeeting(e.id)}>
+                    {busy ? <Spinner className="size-4" /> : <Check className="size-4 text-acid" />} Estarei presente
+                  </Button>
+                )}
+                {!absent && <Button variant="ghost" size="sm" disabled={busy} onClick={() => setReasonMeeting({ id: e.id, title: e.title })}>Não vou</Button>}
+                {absent && mine?.justificativa && (
+                  <span className="w-full text-[11px] text-muted-foreground">Motivo enviado: <span className="text-bone">{mine.justificativa}</span></span>
+                )}
+              </div>
+            )}
+            {onOpenMeeting && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] uppercase tracking-wide text-muted-foreground">Reunião na estrutura de atas</span>
+                <Button variant="ghost" size="sm" onClick={() => onOpenMeeting(e.id)}><Gavel className="size-4" /> Abrir reunião</Button>
+              </div>
+            )}
           </div>
         )}
       </div>
     </div>
-  );
+    );
+  };
 
   return (
     <div className="animate-fade-up">
       <PageHeader title="Agenda de eventos" subtitle="Marque no calendário ou deixe a IA ler o panfleto da festa."
         actions={(canEdit || canAgenda || canFlyer) ? <>
+          {onOpenHistory && <Button variant="outline" onClick={onOpenHistory} title="Histórico de presença nos eventos"><ClipboardList className="size-4 text-amber" /> Histórico</Button>}
           {canEdit && <Button variant="outline" disabled={sendingWhats} onClick={() => void sendWhats()} title="Envia o resumo/lista dos próximos eventos ao grupo do WhatsApp">
             {sendingWhats ? <Spinner className="size-4" /> : <MessageCircle className="size-4 text-acid" />} Enviar por Whats
           </Button>}
           {canEdit && <Button variant="outline" disabled={sendingEmail} onClick={() => void sendEmail()} title="Envia a lista dos próximos eventos por e-mail aos membros ativos com e-mail cadastrado">
             {sendingEmail ? <Spinner className="size-4" /> : <Mail className="size-4 text-amber" />} Enviar por e-mail
+          </Button>}
+          {canEdit && <Button variant="outline" disabled={testingEmail} onClick={() => void testEmail()} title="Envia a mesma agenda só para o seu e-mail: serve para conferir o envio sem incomodar os membros">
+            {testingEmail ? <Spinner className="size-4" /> : <MailCheck className="size-4 text-muted-foreground" />} Testar
           </Button>}
           {canFlyer && <Button variant="outline" onClick={() => setFlyerOpen(true)}><Sparkles className="size-4 text-amber" /> Ler panfleto</Button>}
           {canAgenda && <Button onClick={() => openNew(selectedStr || undefined)}><Plus className="size-4" /> Novo evento</Button>}
@@ -258,9 +358,12 @@ export function Agenda({ onOpenMeeting }: { onOpenMeeting?: (id: string) => void
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-semibold text-bone">{e.isMeeting ? <Gavel className="mr-1 inline size-3.5 align-[-1px]" style={{ color: 'var(--steel)' }} /> : null}{e.title}</div>
-                      <div className="text-xs text-muted-foreground">{relativeDay(e.event_date)}{e.start_time ? ` · ${e.start_time}` : ''}{e.location ? ` · ${e.location}` : ''}</div>
+                      <div className="text-xs text-muted-foreground">{relativeDay(e.event_date)}{e.start_time ? ` · ${e.start_time}` : ''}{e.location ? ` · ${e.location}` : ''}{meetupOf(e) ? <span className="text-amber"> · Encontro {meetupOf(e)}</span> : null}</div>
                     </div>
-                    <KindTag kind={e.kind} />
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      <KindTag kind={e.kind} />
+                      {e.fixado === true && <Pill hue="var(--amber)"><Pin className="size-3" /> FIXADOS</Pill>}
+                    </div>
                   </button>
                 ))}
               </div>
@@ -272,6 +375,26 @@ export function Agenda({ onOpenMeeting }: { onOpenMeeting?: (id: string) => void
       <EventDialog open={dialog.open} onOpenChange={v => setDialog(d => ({ ...d, open: v }))} editing={dialog.editing} prefill={dialog.prefill} defaultDate={dialog.defaultDate} />
       <FlyerDialog open={flyerOpen} onOpenChange={setFlyerOpen} onExtracted={onExtracted} allowManual={canAgenda} onManual={() => { setFlyerOpen(false); openNew(selectedStr || undefined); }} />
       <EventRsvpDialog open={!!rsvpEvent} event={rsvpEvent} onOpenChange={v => !v && setRsvpEvent(null)} />
+      <EventChamadaDialog open={!!chamadaEvent} event={chamadaEvent} onOpenChange={v => !v && setChamadaEvent(null)} />
+      <PresenceReasonDialog open={!!reasonMeeting} onOpenChange={v => !v && setReasonMeeting(null)} meetingTitle={reasonMeeting?.title ?? ''}
+        onSubmit={j => reasonMeeting ? toggleSelfMeeting(reasonMeeting.id, j) : undefined} />
+      <PresenceReasonDialog
+        open={!!reasonEvent}
+        onOpenChange={v => !v && setReasonEvent(null)}
+        meetingTitle={reasonEvent?.title ?? ''}
+        title={reasonEvent?.mode === 'justificar' ? 'Justificar falta' : 'Avisar que não vai'}
+        description={reasonEvent?.mode === 'justificar'
+          ? 'Conte o motivo para a liderança. Passado o prazo de 1 hora antes do evento, ele fica marcado como tardio.'
+          : 'O motivo é opcional no evento e aparece para a liderança na conferência de presença.'}
+        submitLabel={reasonEvent?.mode === 'justificar' ? 'Enviar justificativa' : 'Registrar ausência'}
+        hint={reasonEvent?.mode === 'justificar' ? 'vale mesmo se você tinha confirmado' : 'o registro fica como ausente'}
+        required={reasonEvent?.mode === 'justificar'}
+        destructive={reasonEvent?.mode !== 'justificar'}
+        initial={reasonEvent?.initial ?? ''}
+        onSubmit={j => {
+          if (!reasonEvent) return;
+          return reasonEvent.mode === 'justificar' ? justifySelf(reasonEvent.id, j) : toggleSelf(reasonEvent.id, false, j || undefined);
+        }} />
       <ConfirmDialog open={!!confirm} onOpenChange={v => !v && setConfirm(null)} destructive
         title={confirm && confirm.ids.length > 1 ? `Excluir ${confirm.ids.length} eventos?` : 'Excluir evento?'}
         description="Os eventos saem da agenda. Você pode desfazer logo após a exclusão."

@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "Carniceiros MC · Central do Moto Clube",
+  "short_name": "Carniceiros MC",
+  "description": "Reuniões com ata e chamada, agenda de eventos, contas, estoque e leitura de panfletos com IA.",
+  "lang": "pt-BR",
+  "dir": "ltr",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#14100b",
+  "theme_color": "#14100b",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

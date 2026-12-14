@@ -75,20 +75,6 @@ export function UserAvatar({ name, size = 36, hue, photo }: { name: string; size
   );
 }
 
-export function Stat({ label, value, hue, icon }: { label: string; value: ReactNode; hue: string; icon: ReactNode }) {  return (
-    <div className="panel ember-border relative overflow-hidden p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <div className="font-display text-4xl leading-none" style={{ color: hue }}>{value}</div>
-          <div className="mt-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</div>
-        </div>
-        <span className="grid size-9 place-items-center rounded-lg" style={{ background: `color-mix(in srgb, ${hue} 14%, transparent)`, color: hue }}>{icon}</span>
-      </div>
-      <div className="pointer-events-none absolute -right-6 -bottom-8 size-24 rounded-full opacity-20 blur-2xl" style={{ background: hue }} />
-    </div>
-  );
-}
-
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
   return (
     <div className="mb-5 flex flex-wrap items-end justify-between gap-3">

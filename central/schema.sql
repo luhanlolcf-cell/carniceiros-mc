@@ -21,6 +21,7 @@ CREATE TABLE app.meetings (
   ended_at timestamptz,
   ata_abertura text,
   ata_encerramento text,
+  ata_topicos jsonb,
   version integer NOT NULL DEFAULT 1,
   created_at timestamptz NOT NULL DEFAULT now()
 );
@@ -55,6 +56,7 @@ CREATE TABLE app.attendance (
   member_id uuid NOT NULL REFERENCES app.members (id),
   owner_id text NOT NULL,
   status text NOT NULL DEFAULT 'pendente',
+  justificativa text,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (meeting_id, member_id)
 );
@@ -64,7 +66,11 @@ CREATE TABLE app.events (
   owner_id text NOT NULL,
   title text NOT NULL,
   kind text NOT NULL DEFAULT 'Outro',
+  -- app.events.fixado (boolean, migração aditiva sem padrão; nulo = não fixado): data confirmada, é o que dispara o aviso automático ao grupo e o e-mail da agenda junto com tipo Festa.
   location text,
+  -- encontro para ir ao evento (costumeiramente a saída do comboio), distinto do local do evento
+  meetup_location text,
+  meetup_time text,
   event_date text NOT NULL,
   start_time text,
   end_time text,
@@ -80,6 +86,10 @@ CREATE TABLE app.event_rsvp (
   member_id uuid NOT NULL REFERENCES app.members (id),
   owner_id text NOT NULL,
   status text NOT NULL DEFAULT 'confirmado',
+  -- motivo escrito pelo próprio membro (opcional no evento) e presença real conferida pela liderança
+  justificativa text,
+  presenca_real text,
+  justificativa_tardia boolean,
   created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (event_id, member_id)
 );
@@ -138,3 +148,110 @@ CREATE TABLE app.app_releases (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 CREATE INDEX app_releases_owner_idx ON app.app_releases (owner_id);
+-- Notas avulsas do mês (bebida do rolê e outras despesas): título livre, quantas linhas a diretoria precisar.
+CREATE TABLE app.conta_notas (
+  id uuid PRIMARY KEY,
+  owner_id text NOT NULL,
+  competencia text NOT NULL,
+  titulo text NOT NULL,
+  valor_cents integer,
+  data text,
+  status text NOT NULL DEFAULT 'pendente',
+  observacao text,
+  arquivo_path text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX conta_notas_owner_idx ON app.conta_notas (owner_id, competencia);
+-- Auditoria: só o que a liderança fez sobre um registro (ação + campos), nunca o conteúdo do campo.
+CREATE TABLE app.audit_log (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id text NOT NULL,
+  actor_id uuid,
+  actor_name text,
+  action text NOT NULL,
+  entity text NOT NULL,
+  entity_id text,
+  detail jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX audit_log_owner_idx ON app.audit_log (owner_id, created_at);
+CREATE INDEX audit_log_action_idx ON app.audit_log (owner_id, action);
+-- Segurança: credencial inválida, trava de tentativa e negação de permissão. Sem senha, token ou texto livre.
+CREATE TABLE app.security_log (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  event text NOT NULL,
+  email text,
+  user_id uuid,
+  ip text,
+  route text,
+  client text,
+  detail jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX security_log_date_idx ON app.security_log (created_at);
+CREATE INDEX security_log_event_idx ON app.security_log (event, created_at);
+-- Lembretes de WhatsApp agendados pelo admin; envio disparado pelo tick da central.
+CREATE TABLE app.reminders (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id text NOT NULL,
+  member_id uuid,
+  member_name text,
+  phone text,
+  subject text NOT NULL,
+  message text NOT NULL,
+  scheduled_at timestamptz NOT NULL,
+  status text NOT NULL DEFAULT 'pending',
+  sent_at timestamptz,
+  error text,
+  created_by uuid,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX reminders_owner_status_idx ON app.reminders (owner_id, status);
+CREATE INDEX reminders_scheduled_idx ON app.reminders (status, scheduled_at);
+-- Valor da mensalidade do clube por época: o reajuste vale da competência dele em diante,
+-- e as linhas antigas ficam como histórico para os meses anteriores não mudarem de valor.
+CREATE TABLE app.mensalidade_valores (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id text NOT NULL,
+  competencia text NOT NULL,
+  valor_cents integer NOT NULL,
+  observacao text,
+  created_by text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (owner_id, competencia)
+);
+CREATE INDEX mensalidade_valores_owner_idx ON app.mensalidade_valores (owner_id, competencia);
+-- Caderno de fiados do bar: uma linha por copo servido no nome do integrante. O lançamento é o consumo
+-- real e nunca recebe desconto — quem abate a conta do mês até a Reunião Ordinária paga 70% no acerto.
+-- Quem lança é do cadastro do bar: app.members.pode_fiado (boolean, migração aditiva sem padrão; nulo = não lança).
+CREATE TABLE app.fiado_lancamentos (
+  id uuid PRIMARY KEY,
+  owner_id text NOT NULL,
+  member_id uuid NOT NULL,
+  competencia text NOT NULL,
+  descricao text NOT NULL,
+  valor_cents integer NOT NULL,
+  data text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX fiado_lancamentos_owner_idx ON app.fiado_lancamentos (owner_id, competencia, member_id);
+-- Acerto do fiado: uma linha por integrante/mês. O desconto fica congelado aqui, junto do valor pago,
+-- para remarcar ou apagar a reunião depois não reescrever o recibo do mês.
+CREATE TABLE app.fiado_acertos (
+  id uuid PRIMARY KEY,
+  owner_id text NOT NULL,
+  member_id uuid NOT NULL,
+  competencia text NOT NULL,
+  valor_total_cents integer NOT NULL,
+  desconto_cents integer NOT NULL,
+  valor_devido_cents integer NOT NULL,
+  valor_pago_cents integer NOT NULL,
+  pago_em text NOT NULL,
+  observacao text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX fiado_acertos_owner_idx ON app.fiado_acertos (owner_id, competencia, member_id);

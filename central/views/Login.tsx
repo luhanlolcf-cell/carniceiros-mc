@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react';
-import { LogIn, ShieldCheck } from 'lucide-react';
+import { LogIn, ShieldCheck, Smartphone } from 'lucide-react';
 import { useClub } from '@/store';
 import { message, requestBackend } from '@/api';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Field, Spinner } from '@/components/common';
+import { Install } from '@/views/Install';
 
 export function Login() {
   const { login, bootstrap } = useClub();
   const [mode, setMode] = useState<'loading' | 'login' | 'bootstrap'>('loading');
+  const [guia, setGuia] = useState(false);
   const [name, setName] = useState('BOB');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -39,6 +41,8 @@ export function Login() {
     } catch (e) { setErr(message(e)); }
     finally { setBusy(false); }
   };
+
+  if (guia) return <div className="min-h-dvh px-4 py-6"><div className="mx-auto max-w-3xl"><Install onBack={() => setGuia(false)} /></div></div>;
 
   return (
     <div className="grid min-h-dvh place-items-center px-6 py-8">
@@ -76,6 +80,11 @@ export function Login() {
               </Button>
               {mode === 'login' && <p className="text-center text-xs text-muted-foreground">Recebeu um link de convite? Abra-o para cadastrar seu e-mail e senha no primeiro acesso.</p>}
             </form>}
+        <div className="mt-6 border-t border-border pt-4 text-center">
+          <button onClick={() => setGuia(true)} className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground transition-colors hover:text-amber">
+            <Smartphone className="size-3.5" /> Instalar no celular (iPhone ou Android)
+          </button>
+        </div>
       </div>
     </div>
   );

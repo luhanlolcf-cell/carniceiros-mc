@@ -6,20 +6,27 @@ import { randomUUID } from 'node:crypto';
 
 export class LocalError extends Error { constructor(code, status) { super(code); this.code = code; this.status = status; } }
 
-const TABLES = ['members', 'meetings', 'pauta_items', 'attendance', 'events', 'event_rsvp', 'mensalidade', 'contas', 'estoque', 'flyers', 'ai_coordination', 'users', 'sessions', 'auth_limiter', 'app_releases'];
+const TABLES = ['members', 'meetings', 'pauta_items', 'attendance', 'events', 'event_rsvp', 'mensalidade', 'mensalidade_valores', 'contas', 'conta_notas', 'fiado_lancamentos', 'fiado_acertos', 'estoque', 'flyers', 'ai_coordination', 'users', 'sessions', 'auth_limiter', 'app_releases', 'audit_log', 'security_log', 'reminders'];
 const DEFAULTS = {
-  members: { active: true, role: 'FULL PATCH', email: null },
-  meetings: { status: 'agendada', version: 1 },
+  members: { active: true, cargo: 'GERAL', funcao: null, patch: null, email: null, mensalidade_cents: null, pode_fiado: false },
+  meetings: { status: 'agendada', version: 1, ata_topicos: null },
   pauta_items: { status: 'pendente' },
-  attendance: { status: 'pendente' },
-  events: { source: 'manual' },
-  event_rsvp: { status: 'confirmado' },
+  attendance: { status: 'pendente', justificativa: null },
+  events: { source: 'manual', meetup_location: null, meetup_time: null, fixado: false },
+  event_rsvp: { status: 'confirmado', justificativa: null, presenca_real: null, justificativa_tardia: false },
   mensalidade: { status: 'pendente', observacao: null },
+  mensalidade_valores: { observacao: null, created_by: null },
   contas: { status: 'pendente', valor_cents: null, vencimento: null, observacao: null, comprovante_path: null },
+  conta_notas: { status: 'pendente', valor_cents: null, data: null, observacao: null, arquivo_path: null },
+  fiado_lancamentos: { data: null },
+  fiado_acertos: { observacao: null },
   estoque: { quantidade: 0 },
   flyers: { status: 'pending' },
   users: { level: 'membro', status: 'pendente', photo_path: null },
   auth_limiter: { attempt_count: 0 },
+  audit_log: {},
+  security_log: {},
+  reminders: { status: 'pending', sent_at: null, error: null },
 };
 
 export function createMemoryRuntime() {
@@ -32,28 +39,29 @@ export function createMemoryRuntime() {
     const day = (offset, h = 19, m = 0) => { const d = new Date(now); d.setDate(d.getDate() + offset); d.setHours(h, m, 0, 0); return d.toISOString(); };
     const dateStr = offset => { const d = new Date(now); d.setDate(d.getDate() + offset); return d.toISOString().slice(0, 10); };
     const roster = [
-      ['ARTUR', null, 'DIRETORIA/PRESIDENTE', null],
-      ['BIFF', null, 'FULL PATCH', null],
-      ['BINHO', null, 'FULL PATCH/MENSALIDADE', null],
-      ['BOB', null, 'CONSELHO/SECRETARIO', null],
-      ['DANIEL', null, 'DIRETORIA/DISCIPLINA', null],
-      ['DILSON', null, 'FULL PATCH', null],
-      ['EDUARDO', null, 'PROSPECT', null],
-      ['GIBA', null, 'CONSELHO/MANUTENÇÃO', null],
-      ['GUILHERME', null, 'CONSELHO/ESTOQUE', null],
-      ['MARCELO', null, 'PROSPECT', null],
-      ['MARCINHO', null, 'PROSPECT', null],
-      ['NAMIR', null, 'DIRETORIA/FINANCEIRO', null],
-      ['NEGO', null, 'FULL PATCH', null],
-      ['POYO', null, 'HALF PATCH', null],
-      ['RATO', null, 'FULL PATCH', null],
-      ['TONY', null, 'DIRETOR/VICE-PRESIDENTE', null],
-      ['TUTTY', null, 'FULL PATCH', null],
-      ['ZEQUINHA', null, 'FULL PATCH', null],
+      ['ARTUR', null, 'DIRETORIA', 'PRESIDENTE', 'FULL PATCH', null],
+      ['BIFF', null, 'GERAL', null, 'FULL PATCH', null],
+      ['BINHO', null, 'GERAL', 'MENSALIDADE', 'FULL PATCH', null],
+      ['BOB', null, 'CONSELHO', 'SECRETARIO', 'FULL PATCH', null],
+      ['DANIEL', null, 'DIRETORIA', 'DISCIPLINA', 'FULL PATCH', null],
+      ['DILSON', null, 'GERAL', null, 'FULL PATCH', null],
+      ['EDUARDO', null, 'GERAL', null, 'PROSPECT', null],
+      ['GIBA', null, 'CONSELHO', 'MANUTENÇÃO', 'FULL PATCH', null],
+      ['GUILHERME', null, 'CONSELHO', 'ESTOQUE', 'FULL PATCH', null],
+      ['MARCELO', null, 'GERAL', null, 'PROSPECT', null],
+      ['MARCINHO', null, 'GERAL', null, 'PROSPECT', null],
+      ['NAMIR', null, 'DIRETORIA', 'FINANCEIRO', 'FULL PATCH', null],
+      ['NEGO', null, 'GERAL', null, 'FULL PATCH', null],
+      ['POYO', null, 'GERAL', null, 'HALF PATCH', null],
+      ['RATO', null, 'GERAL', null, 'FULL PATCH', null],
+      ['TONY', null, 'DIRETORIA', 'VICE PRESIDENTE', 'FULL PATCH', null],
+      ['TUTTY', null, 'GERAL', null, 'FULL PATCH', null],
+      ['ZEQUINHA', null, 'GERAL', null, 'FULL PATCH', null],
     ];
-    const ids = roster.map(([name, nickname, role, phone]) => {
+    const ids = roster.map(([name, nickname, cargo, funcao, patch, phone]) => {
       const id = randomUUID();
-      tables.members.push({ id, owner_id: owner, name, nickname, role, phone, active: true, created_at: new Date().toISOString() });
+      const valor = name === 'EDUARDO' ? 3500 : null; // prospect com mensalidade diferente do padrão
+      tables.members.push({ id, owner_id: owner, name, nickname, cargo, funcao, patch, phone, mensalidade_cents: valor, pode_fiado: name === 'TONY', active: true, created_at: new Date().toISOString() });
       return id;
     });
     const liveId = randomUUID();
@@ -128,6 +136,31 @@ export function createMemoryRuntime() {
       Internet: { status: 'atrasado', observacao: 'Cobrança em dobro do mês anterior.' },
     });
     lancamentos(mesAnterior, { Aluguel: { status: 'pago' }, Água: { status: 'pago' }, Luz: { status: 'pago' }, Internet: { status: 'pago' } });
+    // Notas avulsas do mês: título livre e quantas linhas a diretoria registrar. A primeira vem com anexo em PDF.
+    const notas = [
+      ['Cerveja long neck (30 un.) — rolê da sede', 64000, 11, 'pago', 'Comprado no atacado, gelo incluso.'],
+      ['Refrigerante e água — aniversário do clube', 18500, 18, 'pendente', null],
+    ];
+    notas.forEach(([titulo, valor, dia, status, observacao], i) => {
+      const id = randomUUID();
+      const arquivo = i === 0 ? `contas/${owner}/nota-${id}.bin` : null;
+      tables.conta_notas.push({ id, owner_id: owner, competencia: mesAtual, titulo, valor_cents: valor, data: `${mesAtual}-${pad2(dia)}`, status, observacao, arquivo_path: arquivo, created_at: now.toISOString(), updated_at: now.toISOString() });
+      if (arquivo) objects.set(arquivo, { bytes: pdfNota(['NOTA FISCAL - BEBIDAS', 'Mercearia do Clube', `Competencia: ${mesAtual}`, `Data: ${mesAtual}-${pad2(dia)}`, 'Valor: R$ 640,00', 'Pago via Pix.']), type: 'application/pdf' });
+    });
+    // Caderno de fiados do bar: consumo do mês inteiro em nome do integrante. O acerto do RATO em Novembro
+    // cai exatamente no dia da Reunião Ordinária, então entra com o desconto de 30% já congelado.
+    const byName = Object.fromEntries(roster.map(([name], i) => [name, ids[i]]));
+    const lancouFiado = (memberId, mes, itens) => itens.forEach(([descricao, valor_cents, data]) => tables.fiado_lancamentos.push({
+      id: randomUUID(), owner_id: owner, member_id: memberId, competencia: mes, descricao, valor_cents, data, created_at: now.toISOString(), updated_at: now.toISOString(),
+    }));
+    lancouFiado(byName.NEGO, mesAtual, [['Cerveja long neck (3 un.)', 3000, dateStr(-3)], ['Whisky duplo', 2500, dateStr(-1)]]);
+    lancouFiado(byName.TUTTY, mesAtual, [['Cerveja long neck (2 un.)', 2000, dateStr(-6)]]);
+    lancouFiado(byName.RATO, mesAnterior, [['Cerveja long neck (4 un.)', 4000, dateStr(-26)]]);
+    tables.fiado_acertos.push({
+      id: randomUUID(), owner_id: owner, member_id: byName.RATO, competencia: mesAnterior,
+      valor_total_cents: 4000, desconto_cents: 1200, valor_devido_cents: 2800, valor_pago_cents: 2800,
+      pago_em: dateStr(-26), observacao: 'Acertou na reunião.', created_at: now.toISOString(), updated_at: now.toISOString(),
+    });
     // Estoque da sede: insumos das festas e da rotina do clube (um item zerado mostra o alerta de reposição).
     const itens = [
       ['Caixa térmica 30L', 8], ['Copo descartável 300ml (cento)', 14], ['Extintor carregado', 4],
@@ -139,13 +172,13 @@ export function createMemoryRuntime() {
     tables.meetings.push({ id: pastId, owner_id: owner, title: 'Reunião Ordinária de Outubro', kind: 'Ordinária', location: 'Sede do Clube', scheduled_at: day(-26, 20, 0), status: 'encerrada', started_at: day(-26, 20, 5), ended_at: day(-26, 21, 40), ata_abertura: 'Aos vinte e seis dias do mês, reuniu-se a diretoria e membros do Carniceiros Moto Clube na sede, com quórum regimental confirmado.', ata_encerramento: 'Nada mais havendo a tratar, a reunião foi encerrada às 21h40, lavrando-se a presente ata que segue assinada pela secretaria.', version: 3, created_at: new Date().toISOString() });
     tables.pauta_items.push({ id: randomUUID(), meeting_id: pastId, owner_id: owner, sort_order: 0, title: 'Balanço do último passeio', description: 'Avaliação da rota e comboio.', status: 'aprovado', discussion: 'Debate sobre a rota utilizada.', decision: 'Rota aprovada por unanimidade; repetir no próximo trimestre.', created_at: new Date().toISOString() });
     const events = [
-      ['Aniversário Carniceiros MC — 12 anos', 'Festa', 'Sede do Clube', 9, '20:00', '04:00', 'Celebração de 12 anos do clube. Banda ao vivo, churrasco e área coberta. Entrada com colete.'],
-      ['Passeio Serra da Mantiqueira', 'Passeio', 'Saída: Posto Rodovia — km 42', 16, '07:30', '17:00', 'Comboio de 180 km. Parada para almoço em Gonçalves. Road captain: Estrada.'],
-      ['Encontro de Motoclubes — Vale do Aço', 'Evento externo', 'Parque de Exposições', 23, '10:00', '18:00', 'Encontro regional com mais de 30 clubes. Inscrição no portão.'],
-      ['Noite do Rock & Couro', 'Festa', 'Bar do Tonho', 30, '21:00', null, 'Noite de rock clássico com bandas convidadas. Couro obrigatório.'],
-      ['Café da Manhã dos Prospects', 'Outro', 'Sede do Clube', 5, '09:00', '11:00', 'Integração e avaliação dos prospects do semestre.'],
+      ['Aniversário Carniceiros MC — 12 anos', 'Festa', 'Sede do Clube', 9, '20:00', '04:00', 'Celebração de 12 anos do clube. Banda ao vivo, churrasco e área coberta. Entrada com colete.', 'Sede do Clube', '19:30'],
+      ['Passeio Serra da Mantiqueira', 'Passeio', 'Saída: Posto Rodovia — km 42', 16, '07:30', '17:00', 'Comboio de 180 km. Parada para almoço em Gonçalves. Road captain: Estrada.', 'Posto Rodovia — km 42', '07:00'],
+      ['Encontro de Motoclubes — Vale do Aço', 'Evento externo', 'Parque de Exposições', 23, '10:00', '18:00', 'Encontro regional com mais de 30 clubes. Inscrição no portão.', 'Sede do Clube', '08:30'],
+      ['Noite do Rock & Couro', 'Festa', 'Bar do Tonho', 30, '21:00', null, 'Noite de rock clássico com bandas convidadas. Couro obrigatório.', null, null],
+      ['Café da Manhã dos Prospects', 'Outro', 'Sede do Clube', 5, '09:00', '11:00', 'Integração e avaliação dos prospects do semestre.', null, null],
     ];
-    events.forEach(([title, kind, location, off, st, et, description]) => tables.events.push({ id: randomUUID(), owner_id: owner, title, kind, location, event_date: dateStr(off), start_time: st, end_time: et, description, source: 'manual', flyer_id: null, created_at: new Date().toISOString() }));
+    events.forEach(([title, kind, location, off, st, et, description, meetup_location, meetup_time]) => tables.events.push({ id: randomUUID(), owner_id: owner, title, kind, location, meetup_location, meetup_time, event_date: dateStr(off), start_time: st, end_time: et, description, source: 'manual', flyer_id: null, created_at: new Date().toISOString() }));
     // Um pacote de exemplo para o APK: a rota de versão sempre tem o que responder no harness local.
     tables.app_releases.push({ id: randomUUID(), owner_id: owner, build: 1_700_000_000, version_name: '1.0.1', zip_path: 'app-bundles/exemplo.zip', zip_sha256: '0'.repeat(64), zip_bytes: 4096, notes: 'Pacote de exemplo', created_at: new Date().toISOString() });
     objects.set('app-bundles/exemplo.zip', { bytes: new Uint8Array(64), type: 'application/zip' });

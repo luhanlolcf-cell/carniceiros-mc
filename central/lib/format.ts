@@ -1,4 +1,4 @@
-import type { AttendanceStatus, ContaStatus, MensalidadeStatus, MeetingStatus, PautaStatus } from '@/types';
+import type { AttendanceStatus, ClubEvent, ContaStatus, MensalidadeStatus, MeetingStatus, PautaStatus, PresencaReal } from '@/types';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -49,11 +49,31 @@ export function initials(name: string): string {
   return ((parts[0]?.[0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase();
 }
 
+// O evento guarda data/hora literais do clube (Curitiba: UTC-3, sem horário de verão desde 2019).
+// É esse instante que decide a trava de 1 hora do RSVP e a liberação da conferência de presença.
+export const RSVP_LOCK_MS = 60 * 60 * 1000;
+type EventWhen = Pick<ClubEvent, 'event_date' | 'start_time'>;
+export function eventStartMs(e: EventWhen): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(e.event_date ?? '')) return null;
+  const t = (e.start_time ?? '').slice(0, 5);
+  const ms = Date.parse(`${e.event_date}T${/^\d{2}:\d{2}$/.test(t) ? t : '00:00'}:00-03:00`);
+  return Number.isFinite(ms) ? ms : null;
+}
+export function rsvpLocked(e: EventWhen, now = Date.now()): boolean {
+  const ms = eventStartMs(e);
+  return ms !== null && now >= ms - RSVP_LOCK_MS;
+}
+export function eventStarted(e: EventWhen, now = Date.now()): boolean {
+  const ms = eventStartMs(e);
+  return ms !== null && now >= ms;
+}
+
 export const KIND_HUE: Record<string, string> = {
   'Festa': 'var(--magenta)',
   'Passeio': 'var(--acid)',
   'Reunião': 'var(--steel)',
   'Evento externo': 'var(--amber)',
+  'Open House': 'var(--blood)',
   'Outro': 'var(--teal)',
   'Ordinária': 'var(--steel)',
   'Extraordinária': 'var(--amber)',
@@ -61,6 +81,23 @@ export const KIND_HUE: Record<string, string> = {
   'Diretoria': 'var(--violet)',
 };
 export function kindHue(kind: string): string { return KIND_HUE[kind] || 'var(--tan)'; }
+
+export const CARGO_HUE: Record<string, string> = {
+  DIRETORIA: 'var(--blood)',
+  CONSELHO: 'var(--steel)',
+  GERAL: 'var(--tan)',
+};
+export function cargoHue(cargo: string | null | undefined): string { return CARGO_HUE[cargo ?? ''] || 'var(--tan)'; }
+
+export const PATCH_HUE: Record<string, string> = {
+  'FULL PATCH': 'var(--teal)', 'HALF PATCH': 'var(--steel)', 'PROSPECT': 'var(--violet)',
+};
+export function patchHue(patch: string | null | undefined): string { return PATCH_HUE[patch ?? ''] || 'var(--tan)'; }
+
+// Cargo e função formam um rótulo só nas listas, na chamada e no PDF: "DIRETORIA · VICE PRESIDENTE".
+export function memberLabel(m: { cargo?: string | null; funcao?: string | null }): string {
+  return [m.cargo, m.funcao].filter(Boolean).join(' · ');
+}
 
 export const MEETING_STATUS_META: Record<MeetingStatus, { label: string; hue: string }> = {
   agendada: { label: 'Agendada', hue: 'var(--steel)' },
@@ -80,6 +117,11 @@ export const ATTENDANCE_META: Record<AttendanceStatus, { label: string; hue: str
   ausente: { label: 'Ausente', hue: 'var(--blood)' },
   justificado: { label: 'Justificado', hue: 'var(--amber)' },
   pendente: { label: 'Pendente', hue: 'var(--tan)' },
+};
+
+export const PRESENCA_REAL_META: Record<PresencaReal, { label: string; hue: string }> = {
+  foi: { label: 'Foi', hue: 'var(--acid)' },
+  nao_foi: { label: 'Não foi', hue: 'var(--blood)' },
 };
 
 export const MENSALIDADE_STATUS_META: Record<MensalidadeStatus, { label: string; hue: string }> = {
@@ -103,6 +145,16 @@ export function shiftCompetencia(value: string, delta: number): string {
 export function competenciaLabel(value: string): string {
   const label = monthLabel(parseDateStr(`${value}-01`));
   return label.charAt(0).toUpperCase() + label.slice(1);
+}
+// Valor do clube em vigor numa competência: o reajuste mais antigo que não a ultrapasse.
+// Sem histórico, o valor é o padrão do clube (MENSALIDADE_PADRAO_CENTS).
+export function valorVigenteCents(valores: { competencia: string; valor_cents: number }[], competencia: string, padrao: number): number {
+  let valor = padrao;
+  for (const v of [...valores].filter(v => COMPETENCIA_RE.test(v.competencia)).sort((a, b) => a.competencia.localeCompare(b.competencia))) {
+    if (v.competencia > competencia) break;
+    if (Number.isInteger(v.valor_cents) && v.valor_cents > 0) valor = v.valor_cents;
+  }
+  return valor;
 }
 
 // Contas do clube: dinheiro vive em centavos, nunca em ponto flutuante.

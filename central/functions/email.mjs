@@ -16,20 +16,24 @@ function formatDate(iso) {
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-const KIND_EMOJI = { 'Festa': '🎉', 'Passeio': '🏍️', 'Reunião': '📋', 'Evento externo': '🌍', 'Outro': '📌' };
+const KIND_EMOJI = { 'Festa': '🎉', 'Passeio': '🏍️', 'Reunião': '📋', 'Evento externo': '🌍', 'Open House': '🏠', 'Outro': '📌' };
 const kindEmoji = k => KIND_EMOJI[k] || '📌';
 
 export function eventEmail(event) {
-  const subject = `Novo evento na agenda — ${String(event.title).replace(/[\r\n]+/g, ' ')}`;
+  // O mesmo aviso sai quando a data vira FIXADA: o assunto deixa claro que já está confirmada.
+  const subject = `${event.fixado === true ? 'Data fixada na agenda' : 'Novo evento na agenda'} — ${String(event.title).replace(/[\r\n]+/g, ' ')}`;
   const when = formatDate(event.event_date) + (event.start_time ? ` · ${event.start_time}${event.end_time ? ' às ' + event.end_time : ''}` : '');
+  const kicker = event.fixado === true ? '📌 Data fixada na agenda' : '📅 Novo evento na agenda';
   const facts = [['📅 Data', formatDate(event.event_date)]];
   if (event.start_time) facts.push(['🕒 Horário', event.start_time + (event.end_time ? ' às ' + event.end_time : '')]);
   if (event.location) facts.push(['📍 Local', event.location]);
+  const meet = [event.meetup_time, event.meetup_location].filter(Boolean).join(' · ');
+  if (meet) facts.push(['🚏 Encontro', meet]);
   if (event.kind) facts.push(['🏷️ Tipo', event.kind]);
 
   const text = [
     'Carniceiros MC — central do clube',
-    '📅 Novo evento na agenda',
+    kicker,
     '',
     `${kindEmoji(event.kind)} ${event.title}`,
     '',
@@ -46,7 +50,7 @@ export function eventEmail(event) {
 <tr><td>
 <div style="color:#e0a458;font-size:12px;letter-spacing:.12em;text-transform:uppercase;font-weight:700">Carniceiros MC · central do clube</div>
 <h1 style="color:#f2e9dc;font-size:23px;margin:16px 0 6px">${kindEmoji(event.kind)} ${esc(event.title)}</h1>
-<div style="color:#b39b7d;font-size:13px;margin-bottom:20px">📅 Novo evento na agenda · ${esc(when)}</div>
+<div style="color:#b39b7d;font-size:13px;margin-bottom:20px">${esc(kicker)} · ${esc(when)}</div>
 <table role="presentation" style="border-collapse:collapse">${rows}</table>
 ${event.description ? `<p style="color:#f2e9dc;font-size:14px;line-height:1.7;margin:22px 0 0;white-space:pre-line">${esc(event.description)}</p>` : ''}
 <p style="color:#b39b7d;font-size:12px;line-height:1.6;margin:28px 0 0;border-top:1px solid #6b4a2f;padding-top:18px">Você recebe este e-mail porque é membro do clube. Abra a central do clube para confirmar sua presença.</p>
@@ -61,16 +65,18 @@ export function agendaEmail(events, confirmados = {}) {
   const namesOf = e => (confirmados[e.id] || []).slice(0, 12);
   const extraOf = e => { const n = (confirmados[e.id] || []).length; return n > 12 ? n - 12 : 0; };
   const whenOf = e => formatDate(e.event_date) + (e.start_time ? ` · ${e.start_time}${e.end_time ? ' às ' + e.end_time : ''}` : '');
+  const meetupOf = e => [e.meetup_time, e.meetup_location].filter(Boolean).join(' · ');
 
   const text = [
     'Carniceiros MC — central do clube',
     '📅 Agenda — próximos eventos',
     '',
     ...(list.length ? list.flatMap(e => {
-      const names = namesOf(e), extra = extraOf(e);
+      const names = namesOf(e), extra = extraOf(e), meet = meetupOf(e);
       return [
         `${kindEmoji(e.kind)} ${e.title}`,
         `📅 ${whenOf(e)}${e.location ? ` · 📍 ${e.location}` : ''}`,
+        ...(meet ? [`🚏 Encontro: ${meet}`] : []),
         ...(names.length ? [`✅ Confirmados (${(confirmados[e.id] || []).length}):`, ...names.map(n => `   • ${n}`), ...(extra ? [`   … e mais ${extra}`] : [])] : []),
         '',
       ];
@@ -80,12 +86,13 @@ export function agendaEmail(events, confirmados = {}) {
   ].join('\n');
 
   const items = list.map(e => {
-    const names = namesOf(e), extra = extraOf(e), total = (confirmados[e.id] || []).length;
+    const names = namesOf(e), extra = extraOf(e), total = (confirmados[e.id] || []).length, meet = meetupOf(e);
     const conf = total ? `<div style="color:#e0a458;font-size:12px;font-weight:700;margin-top:10px">✅ Confirmados (${total})</div>
 <div style="margin-top:4px">${names.map(n => `<div style="color:#f2e9dc;font-size:13px;padding:3px 0 3px 14px">• ${esc(n)}</div>`).join('')}${extra ? `<div style="color:#b39b7d;font-size:12px;padding:3px 0 3px 14px">… e mais ${extra}</div>` : ''}</div>` : '';
     return `<div style="padding:18px 0;border-bottom:1px solid #6b4a2f">
 <div style="color:#f2e9dc;font-size:16px;font-weight:600">${kindEmoji(e.kind)} ${esc(e.title)}</div>
 <div style="color:#b39b7d;font-size:13px;margin-top:6px">📅 ${esc(whenOf(e))}${e.location ? ` · 📍 ${esc(e.location)}` : ''}</div>
+${meet ? `<div style="color:#b39b7d;font-size:13px;margin-top:4px">🚏 Encontro: ${esc(meet)}</div>` : ''}
 ${conf}
 </div>`;
   }).join('');

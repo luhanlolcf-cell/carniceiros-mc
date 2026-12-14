@@ -1,15 +1,18 @@
 import { useMemo, useState } from 'react';
-import { Boxes, FileDown, Info, Minus, Package, PackageX, Plus, Share2, Trash2 } from 'lucide-react';
+import { Boxes, FileDown, ImageOff, Info, Minus, Package, PackageX, Plus, Share2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useClub } from '@/store';
 import type { EstoqueItem } from '@/types';
 import { baixarBlob, compartilharPdf, gerarEstoquePdf } from '@/lib/estoquePdf';
-import { ConfirmDialog, PageHeader, Pill, Spinner } from '@/components/common';
+import { GRUPO_HUE, GRUPO_ORDEM, fichaDo } from '@/lib/estoqueCatalogo';
+import { ConfirmDialog, PageHeader, Spinner } from '@/components/common';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 
 const MAX_QTD = 1_000_000;
+// Uma só escrita para o nome do item, com ou sem permissão de edição.
+const NOME = 'text-[15px] font-semibold leading-snug text-bone break-words';
 
 function lerQuantidade(raw: string): number | null {
   const t = raw.trim().replace(',', '.');
@@ -17,6 +20,18 @@ function lerQuantidade(raw: string): number | null {
   const q = Number(t);
   if (!Number.isInteger(q) || q < 0 || q > MAX_QTD) return null;
   return q;
+}
+
+function Foto({ src, nome, zerado }: { src: string | null; nome: string; zerado: boolean }) {
+  const [quebrada, setQuebrada] = useState(false);
+  return (
+    <span className="relative grid size-[68px] shrink-0 place-items-center overflow-hidden rounded-lg border border-border bg-gradient-to-b from-[#f7efe2] to-[#e6d8c3]">
+      {src && !quebrada
+        ? <img src={src} alt={nome} width={68} height={68} loading="lazy" decoding="async" onError={() => setQuebrada(true)} className="size-full object-contain p-1" />
+        : <ImageOff className="size-6 text-[#8a6f52]" aria-label="Sem foto" />}
+      {zerado && <span className="absolute inset-0 bg-asphalt/70" />}
+    </span>
+  );
 }
 
 export function Estoque() {
@@ -30,6 +45,16 @@ export function Estoque() {
 
   const unidades = estoque.reduce((soma, i) => soma + i.quantidade, 0);
   const zerados = useMemo(() => estoque.filter(i => i.quantidade === 0), [estoque]);
+  const fichas = useMemo(() => new Map(estoque.map(i => [i.id ?? '', fichaDo(i.produto)])), [estoque]);
+  const grupos = useMemo(() => {
+    const ordem = new Map(GRUPO_ORDEM.map((g, k) => [g, k]));
+    const ordenar = new Intl.Collator('pt-BR', { sensitivity: 'base', numeric: true });
+    return GRUPO_ORDEM.map(grupo => ({
+      grupo,
+      itens: estoque.filter(i => fichas.get(i.id ?? '')?.grupo === grupo)
+        .sort((a, b) => ordenar.compare(fichas.get(a.id ?? '')?.nome ?? '', fichas.get(b.id ?? '')?.nome ?? '')),
+    })).filter(g => g.itens.length);
+  }, [estoque, fichas]);
 
   const ajustar = async (item: EstoqueItem, patch: Partial<EstoqueItem>) => {
     const id = item.id;
@@ -48,7 +73,7 @@ export function Estoque() {
     if (!nome) { toast.error('Informe o nome do produto.'); return; }
     if (quantidade === null) { toast.error('A quantidade precisa ser um número inteiro de 0 a 1.000.000.'); return; }
     if (estoque.some(i => i.produto.trim().toLowerCase() === nome.toLowerCase())) {
-      toast('Este produto já está no estoque. Ajuste a quantidade na linha existente.');
+      toast('Este produto já está no estoque. Ajuste a quantidade no item existente.');
       return;
     }
     setCriando(true);
@@ -74,6 +99,12 @@ export function Estoque() {
     } finally { setExportando(null); }
   };
 
+  const contadores = [
+    { rotulo: 'Itens cadastrados', valor: estoque.length, detalhe: grupos.length ? `${grupos.length} grupo${grupos.length === 1 ? '' : 's'}` : 'sem itens' },
+    { rotulo: 'Unidades na sede', valor: unidades, detalhe: 'soma de todos os itens' },
+    { rotulo: 'Sem estoque', valor: zerados.length, detalhe: zerados.length ? 'precisa reposição' : 'nada zerado', alerta: zerados.length > 0 },
+  ];
+
   return (
     <div className="animate-fade-up">
       <PageHeader title="Estoque do clube" subtitle="O que há na sede, item por item, com relatório em PDF para a diretoria."
@@ -92,93 +123,101 @@ export function Estoque() {
         </div>
       )}
 
-      <div className="panel ember-border relative overflow-hidden p-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Itens cadastrados</div>
-            <div className="mt-1 font-display text-4xl leading-none text-bone">{estoque.length}</div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="inline-flex items-center gap-1 font-semibold" style={{ color: 'var(--acid)' }}><Package className="size-3.5" /> {unidades} unidade{unidades === 1 ? '' : 's'}</span>
-              <span className="text-muted-foreground">·</span>
-              <span className="inline-flex items-center gap-1 font-semibold" style={{ color: zerados.length ? 'var(--blood)' : 'var(--muted-foreground)' }}>
-                <PackageX className="size-3.5" /> {zerados.length ? `${zerados.length} sem estoque` : 'nada zerado'}
-              </span>
+      <section className="panel ember-border relative overflow-hidden" aria-label="Resumo do estoque">
+        <div className="marca-passo absolute inset-x-0 top-0 h-2" />
+        <div className="grid grid-cols-3 divide-x divide-border">
+          {contadores.map(c => (
+            <div key={c.rotulo} className="flex min-w-0 flex-col gap-1 px-3 py-4 sm:px-5">
+              <div className={cn('font-display text-3xl leading-none sm:text-4xl', c.alerta ? 'text-blood-bright' : 'text-bone')}>{c.valor}</div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{c.rotulo}</div>
+              <div className="hidden text-xs text-muted-foreground/80 sm:block">{c.detalhe}</div>
             </div>
-          </div>
-          {zerados.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {zerados.map(i => <Pill key={i.id} hue="var(--blood)">reposição: {i.produto}</Pill>)}
-            </div>
-          )}
+          ))}
         </div>
-      </div>
+      </section>
 
       {canEstoque && (
         <div className="panel mt-4 p-4">
           <div className="flex items-center gap-2 text-sm font-semibold text-bone"><Boxes className="size-4 text-amber" /> Cadastrar produto</div>
-          <div className="mt-3 flex flex-wrap items-end gap-2">
-            <label className="grid min-w-[220px] flex-1 gap-1">
+          <div className="mt-3 grid grid-cols-[minmax(0,1fr)_88px] items-end gap-2 sm:flex sm:flex-nowrap">
+            <label className="grid min-w-0 gap-1 sm:flex-1">
               <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Produto</span>
-              <Input value={produto} maxLength={120} disabled={criando} placeholder="Ex.: Copo descartável 300ml (cento)" aria-label="Nome do produto" className="h-9 text-sm"
+              <Input value={produto} maxLength={120} disabled={criando} placeholder="Ex.: Fanta – lata" aria-label="Nome do produto" className="h-11 text-base"
                 onChange={e => setProduto(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void criar(); }} />
             </label>
-            <label className="grid w-[110px] gap-1">
-              <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Quantidade</span>
-              <Input value={qtdTexto} inputMode="numeric" disabled={criando} placeholder="1" aria-label="Quantidade" className="h-9 text-sm"
+            <label className="grid min-w-0 gap-1 sm:w-[88px]">
+              <Input value={qtdTexto} inputMode="numeric" disabled={criando} placeholder="1" aria-label="Quantidade" className="h-11 text-center text-base"
                 onChange={e => setQtdTexto(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') void criar(); }} />
             </label>
-            <Button size="sm" disabled={criando} onClick={() => void criar()}>{criando ? <Spinner /> : <Plus className="size-4" />} Adicionar</Button>
+            <Button className="col-span-2 h-11 sm:w-auto" disabled={criando} onClick={() => void criar()}>{criando ? <Spinner /> : <Plus className="size-4" />} Adicionar</Button>
           </div>
+          <p className="mt-2.5 text-xs text-muted-foreground/80">Escreva no padrão “Marca – apresentação”. Produtos conhecidos ganham foto e grupo; os outros aparecem com a marca de sem foto.</p>
         </div>
       )}
 
       {!estoque.length
         ? <div className="panel mt-4 flex flex-wrap items-center gap-3 p-5 text-sm text-muted-foreground"><Package className="size-5 shrink-0 text-amber" /> Nenhum produto cadastrado ainda{canEstoque ? ' — use o formulário acima para começar o inventário.' : ' — assim que a diretoria cadastrar, aparece aqui.'}</div>
-        : (
-          <div className="mt-4 grid gap-2">
-            {estoque.map(item => {
-              const id = item.id ?? '';
-              const ocupadoAqui = ocupado === id;
-              const zerado = item.quantidade === 0;
-              return (
-                <div key={id} className={cn('panel flex flex-wrap items-center gap-2 p-3 transition-opacity', ocupadoAqui && 'opacity-60', zerado && 'border-blood/40 bg-blood/5')}>
-                  <span className={cn('grid size-9 shrink-0 place-items-center rounded-lg border', zerado ? 'border-blood/40 bg-blood/10 text-blood-bright' : 'border-acid/40 bg-acid/10 text-acid')}>
-                    {zerado ? <PackageX className="size-4" /> : <Package className="size-4" />}
-                  </span>
-                  {canEstoque ? (
-                    <Input key={`${id}:nome:${item.produto}`} defaultValue={item.produto} disabled={ocupadoAqui} maxLength={120} aria-label={`Nome de ${item.produto}`}
-                      className="h-9 min-w-[180px] flex-1 text-sm font-semibold"
-                      onBlur={e => void ajustar(item, { produto: e.target.value })}
-                      onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-                  ) : <span className="min-w-0 flex-1 truncate text-sm font-semibold text-bone" title={item.produto}>{item.produto}</span>}
-                  <div className="flex items-center gap-1.5">
-                    {canEstoque && <Button variant="outline" size="icon-sm" aria-label={`Retirar uma unidade de ${item.produto}`} disabled={ocupadoAqui || item.quantidade === 0}
-                      onClick={() => void ajustar(item, { quantidade: Math.max(0, item.quantidade - 1) })}><Minus className="size-4" /></Button>}
-                    {canEstoque ? (
-                      <Input key={`${id}:qtd:${item.quantidade}`} defaultValue={String(item.quantidade)} disabled={ocupadoAqui} inputMode="numeric" aria-label={`Quantidade de ${item.produto}`}
-                        className="h-9 w-16 text-center text-sm font-bold"
-                        onBlur={e => {
-                          const q = lerQuantidade(e.target.value);
-                          if (q === null) { toast.error('Quantidade inválida: use um número inteiro.'); e.target.value = String(item.quantidade); return; }
-                          void ajustar(item, { quantidade: q });
-                        }}
-                        onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-                    ) : <Pill hue={zerado ? 'var(--blood)' : 'var(--acid)'}>{item.quantidade} un.</Pill>}
-                    {canEstoque && <Button variant="outline" size="icon-sm" aria-label={`Acrescentar uma unidade de ${item.produto}`} disabled={ocupadoAqui}
-                      onClick={() => void ajustar(item, { quantidade: Math.min(MAX_QTD, item.quantidade + 1) })}><Plus className="size-4" /></Button>}
+        : grupos.map(({ grupo, itens }) => (
+          <section key={grupo} className="mt-5" aria-label={grupo}>
+            <div className="mb-2 flex items-baseline gap-2 px-1">
+              <span className="size-1.5 shrink-0 rounded-full" style={{ background: GRUPO_HUE[grupo] }} />
+              <h2 className="text-xs font-bold uppercase tracking-[0.18em] text-bone">{grupo}</h2>
+              <span className="text-xs text-muted-foreground">{itens.length} item{itens.length === 1 ? '' : 's'}</span>
+            </div>
+            <div className="grid gap-2 md:grid-cols-2">
+              {itens.map(item => {
+                const id = item.id ?? '';
+                const ficha = fichas.get(id) ?? fichaDo(item.produto);
+                const ocupadoAqui = ocupado === id;
+                const zerado = item.quantidade === 0;
+                return (
+                  <div key={id} className={cn('panel flex items-center gap-3 p-2.5 transition-opacity sm:p-3', ocupadoAqui && 'opacity-60', zerado && 'border-blood/50 bg-blood/5')}>
+                    <Foto src={ficha.foto} nome={ficha.nome} zerado={zerado} />
+                    <div className="flex min-w-0 flex-1 flex-col gap-2">
+                      <div className="flex items-start gap-2">
+                      {canEstoque ? (
+                        <Input key={`${id}:nome:${item.produto}`} defaultValue={ficha.nome} disabled={ocupadoAqui} maxLength={120} aria-label={`Nome de ${ficha.nome}`}
+                          className={cn(NOME, '-mx-1 h-auto min-w-0 flex-1 rounded-md border-0 bg-transparent px-1 py-0.5 text-left shadow-none hover:bg-accent/70 focus-visible:ring-2 focus-visible:ring-ring/40 dark:bg-transparent')}
+                          onBlur={e => void ajustar(item, { produto: e.target.value })}
+                          onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                      ) : <span className={cn(NOME, 'min-w-0 flex-1')}>{ficha.nome}</span>}
+
+                      {zerado && <span className="shrink-0 rounded-full border border-blood/45 bg-blood/15 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-blood-bright">Sem estoque</span>}
+                      </div>
+
+                      {canEstoque ? (
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <Button variant="outline" aria-label={`Retirar uma unidade de ${ficha.nome}`} className="size-11" disabled={ocupadoAqui || zerado}
+                            onClick={() => void ajustar(item, { quantidade: item.quantidade - 1 })}><Minus className="size-4" /></Button>
+                          <Input key={`${id}:qtd:${item.quantidade}`} defaultValue={String(item.quantidade)} disabled={ocupadoAqui} inputMode="numeric" aria-label={`Quantidade de ${ficha.nome}`}
+                            className="h-11 w-14 px-0 text-center text-base font-bold tabular-nums"
+                            onBlur={e => {
+                              const q = lerQuantidade(e.target.value);
+                              if (q === null) { toast.error('Quantidade inválida: use um número inteiro.'); e.target.value = String(item.quantidade); return; }
+                              void ajustar(item, { quantidade: q });
+                            }}
+                            onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+                          <Button variant="outline" aria-label={`Acrescentar uma unidade de ${ficha.nome}`} className="size-11" disabled={ocupadoAqui}
+                            onClick={() => void ajustar(item, { quantidade: Math.min(MAX_QTD, item.quantidade + 1) })}><Plus className="size-4" /></Button>
+                          <Button variant="ghost" className="ml-1 size-11 text-muted-foreground hover:text-blood-bright" disabled={ocupadoAqui} aria-label={`Remover ${ficha.nome} do estoque`}
+                            onClick={() => setRemovendo(item)}><Trash2 className="size-4" /></Button>
+                        </div>
+                      ) : (
+                        <div className="flex shrink-0 items-baseline gap-1">
+                          <span className={cn('font-display text-3xl leading-none tabular-nums', zerado ? 'text-blood-bright' : 'text-bone')}>{item.quantidade}</span>
+                          <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">un.</span>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                  {canEstoque && <Button variant="ghost" size="sm" disabled={ocupadoAqui} aria-label={`Remover ${item.produto} do estoque`}
-                    onClick={() => setRemovendo(item)}>
-                    <Trash2 className="size-4" />
-                  </Button>}
-                </div>
-              );
-            })}
-          </div>
-        )}
+                );
+              })}
+            </div>
+          </section>
+        ))}
 
       <ConfirmDialog open={!!removendo} onOpenChange={v => { if (!v) setRemovendo(null); }} destructive title="Remover do estoque"
-        description={`“${removendo?.produto ?? ''}” sai da lista de produtos do clube. Ainda dá para desfazer logo depois de confirmar.`}
+        description={`“${removendo ? fichaDo(removendo.produto).nome : ''}” sai da lista de produtos do clube. Ainda dá para desfazer logo depois de confirmar.`}
         confirmLabel="Remover" onConfirm={() => {
           const alvo = removendo;
           setRemovendo(null);

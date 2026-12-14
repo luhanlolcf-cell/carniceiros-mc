@@ -1,4 +1,4 @@
-import { MENSALIDADE_STATUS_META, competenciaLabel } from '@/lib/format';
+import { MENSALIDADE_STATUS_META, competenciaLabel, memberLabel } from '@/lib/format';
 import type { jsPDF as JsPdfDoc } from 'jspdf';
 import type { Member, MensalidadeStatus } from '@/types';
 
@@ -153,7 +153,7 @@ export async function gerarMensalidadePdf(resumo: ResumoMensalidade, linhas: Lin
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(7.4);
     cor(doc, TINTA.suave);
-    doc.text(truncar(doc, linha.member.role, COLUNAS.status - COLUNAS.cargo - 3), COLUNAS.cargo, base);
+    doc.text(truncar(doc, memberLabel(linha.member), COLUNAS.status - COLUNAS.cargo - 3), COLUNAS.cargo, base);
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(7.6);

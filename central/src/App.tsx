@@ -1,5 +1,5 @@
-import { Component, useEffect, useState, type ReactNode } from 'react';
-import { AlertTriangle, LayoutDashboard, Gavel, CalendarDays, Receipt, Package, Users, UserCog, RefreshCw, LogOut, Database, UserRound, Wallet, Download } from 'lucide-react';
+import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AlertTriangle, LayoutDashboard, Gavel, CalendarDays, Receipt, Package, Users, UserCog, RefreshCw, LogOut, Database, UserRound, Wallet, Download, Smartphone, ScrollText, BellRing, Wine } from 'lucide-react';
 import { ClubProvider, useClub } from '@/store';
 import { Toaster } from '@/components/ui/sonner';
 import { Button } from '@/components/ui/button';
@@ -9,6 +9,7 @@ import { Dashboard } from '@/views/Dashboard';
 import { Meetings } from '@/views/Meetings';
 import { MeetingRoom } from '@/views/MeetingRoom';
 import { Agenda } from '@/views/Agenda';
+import { PresenceHistory } from '@/views/PresenceHistory';
 import { Mensalidade } from '@/views/Mensalidade';
 import { Contas } from '@/views/Contas';
 import { Estoque } from '@/views/Estoque';
@@ -16,23 +17,30 @@ import { Members } from '@/views/Members';
 import { Login } from '@/views/Login';
 import { FirstAccess } from '@/views/FirstAccess';
 import { UsersAdmin } from '@/views/UsersAdmin';
+import { Fiado } from '@/views/Fiado';
+import { LogsAdmin } from '@/views/LogsAdmin';
+import { RemindersAdmin } from '@/views/RemindersAdmin';
+import { Install } from '@/views/Install';
 import { cn } from '@/lib/utils';
 import { consumirSaida } from '@/lib/format';
 
 type NavItem = { key: View; label: string; short?: string; icon: typeof LayoutDashboard };
-type View = 'painel' | 'reunioes' | 'agenda' | 'mensalidade' | 'estoque' | 'contas' | 'membros' | 'usuarios';
+type View = 'painel' | 'reunioes' | 'agenda' | 'presencas' | 'mensalidade' | 'fiado' | 'estoque' | 'contas' | 'membros' | 'usuarios' | 'logs' | 'reminders' | 'instalar';
 const NAV: NavItem[] = [
   { key: 'painel', label: 'Painel', icon: LayoutDashboard },
   { key: 'reunioes', label: 'Reuniões', icon: Gavel },
   { key: 'agenda', label: 'Agenda', icon: CalendarDays },
   { key: 'mensalidade', label: 'Mensalidade', short: 'Mensal.', icon: Wallet },
+  { key: 'fiado', label: 'Fiado', icon: Wine },
   { key: 'estoque', label: 'Estoque', icon: Package },
   { key: 'membros', label: 'Membros', icon: Users },
 ];
 // Contas fixas do clube: entra na barra só para a diretoria (e o administrador).
 const CONTAS_NAV: NavItem = { key: 'contas', label: 'Contas', icon: Receipt };
 const USERS_NAV: NavItem = { key: 'usuarios', label: 'Usuários', short: 'Admin.', icon: UserCog };
-const VIEWS: View[] = ['painel', 'reunioes', 'agenda', 'mensalidade', 'estoque', 'contas', 'membros', 'usuarios'];
+const LOGS_NAV: NavItem = { key: 'logs', label: 'Logs', short: 'Logs', icon: ScrollText };
+const REMINDERS_NAV: NavItem = { key: 'reminders', label: 'Lembretes', short: 'Lemb.', icon: BellRing };
+const VIEWS: View[] = ['painel', 'reunioes', 'agenda', 'presencas', 'mensalidade', 'fiado', 'estoque', 'contas', 'membros', 'usuarios', 'logs', 'reminders', 'instalar'];
 
 // O celular pode descartar a aba ao abrir outro app (visualizador de PDF, WhatsApp). A tela fica na hash
 // e o toque que sai do site fica marcado: ao voltar, a central avisa que recarregou em vez de "sumir".
@@ -89,11 +97,17 @@ function Shell() {
   const [seeding, setSeeding] = useState(false);
   const [profile, setProfile] = useState(false);
   const [recarregou, setRecarregou] = useState(consumirSaida);
+  const menuRef = useRef<HTMLElement>(null);
 
   // A tela fica na URL: um recarregamento do celular volta para o mesmo lugar, não para o Painel.
   useEffect(() => {
     const destino = `#/${view}`;
     if (window.location.hash !== destino) window.history.replaceState(null, '', destino);
+  }, [view]);
+
+  // No celular o item ativo do menu de baixo pode estar fora da tela quando o menu rola de lado.
+  useEffect(() => {
+    menuRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }, [view]);
 
   if (authState === 'loading') return <div className="grid min-h-dvh place-items-center"><div className="text-center"><img src="/emblem.webp" alt="" className="ember mx-auto size-20" /><div className="mt-4 flex items-center justify-center gap-2 text-sm text-muted-foreground"><Spinner className="text-amber" /> Abrindo a central do clube…</div></div></div>;
@@ -103,17 +117,22 @@ function Shell() {
   const go = (v: View) => { setView(v); setMeetingId(null); };
   const openMeeting = (id: string) => { setMeetingId(id); setView('reunioes'); };
   const empty = !loading && members.length === 0 && meetings.length === 0 && events.length === 0;
-  const navItems = canEdit ? [...NAV, CONTAS_NAV, USERS_NAV] : canContas ? [...NAV, CONTAS_NAV] : NAV;
+  const navItems = canEdit ? [...NAV, CONTAS_NAV, USERS_NAV, LOGS_NAV, REMINDERS_NAV] : canContas ? [...NAV, CONTAS_NAV] : NAV;
 
   const content = meetingId
     ? <MeetingRoom id={meetingId} onBack={() => setMeetingId(null)} />
     : view === 'reunioes' ? <Meetings onOpen={openMeeting} />
-    : view === 'agenda' ? <Agenda onOpenMeeting={openMeeting} />
+    : view === 'agenda' ? <Agenda onOpenMeeting={openMeeting} onOpenHistory={() => go('presencas')} />
+    : view === 'presencas' ? <PresenceHistory onBack={() => go('agenda')} />
     : view === 'mensalidade' ? <Mensalidade />
+    : view === 'fiado' ? <Fiado />
     : view === 'estoque' ? <Estoque />
     : view === 'contas' && canContas ? <Contas />
     : view === 'membros' ? <Members />
     : view === 'usuarios' && canEdit ? <UsersAdmin />
+    : view === 'logs' && canEdit ? <LogsAdmin />
+    : view === 'reminders' && canEdit ? <RemindersAdmin />
+    : view === 'instalar' ? <Install />
     : <Dashboard onOpenMeeting={openMeeting} onNavigate={go} />;
 
   return (
@@ -123,7 +142,7 @@ function Shell() {
         <Brand />
         <nav className="mt-7 grid gap-1.5">
           {navItems.map(item => {
-            const Icon = item.icon; const active = view === item.key && !meetingId;
+            const Icon = item.icon; const active = (view === item.key || (item.key === 'agenda' && view === 'presencas')) && !meetingId;
             return (
               <button key={item.key} onClick={() => go(item.key)}
                 className={cn('flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-semibold transition-colors',
@@ -147,6 +166,7 @@ function Shell() {
           </div>
           <span className={cn('text-[11px] font-semibold uppercase tracking-wide', canEdit ? 'text-blood-bright' : canContas ? 'text-steel' : canAgenda ? 'text-amber' : canMensalidade ? 'text-acid' : 'text-muted-foreground')}>{canEdit ? 'Administrador' : canContas ? 'Diretoria · contas' : canAgenda ? 'Editor de agenda' : canMensalidade ? 'Edita mensalidade' : canFlyer ? 'Pode ler panfletos' : 'Somente leitura'}</span>
           <button onClick={() => void reload()} className="inline-flex items-center gap-1.5 text-left transition-colors hover:text-amber"><RefreshCw className="size-3" /> Recarregar dados</button>
+          <button onClick={() => go('instalar')} className="inline-flex items-center gap-1.5 text-left transition-colors hover:text-amber"><Smartphone className="size-3" /> Instalar no celular</button>
         </div>
       </aside>
 
@@ -154,6 +174,7 @@ function Shell() {
       <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-border bg-background/85 px-4 py-3 backdrop-blur lg:hidden">
         <Brand size={34} />
         <div className="flex items-center gap-2">
+          <button onClick={() => go('instalar')} aria-label="Instalar no celular" title="Instalar no celular" className="grid size-9 place-items-center rounded-lg border border-border text-muted-foreground"><Smartphone className="size-4" /></button>
           <button onClick={() => setProfile(true)} aria-label="Meu perfil" title="Editar meu perfil" className="grid size-9 place-items-center rounded-lg border border-border text-muted-foreground"><UserAvatar name={me?.name ?? '—'} size={22} photo={photoSrc('/api/me/photo', me?.photo_version)} /></button>
           <button onClick={() => void reload()} aria-label="Recarregar" className="grid size-9 place-items-center rounded-lg border border-border text-muted-foreground"><RefreshCw className="size-4" /></button>
           <button onClick={() => void logout()} aria-label="Sair" className="grid size-9 place-items-center rounded-lg border border-border text-muted-foreground"><LogOut className="size-4" /></button>
@@ -188,12 +209,14 @@ function Shell() {
         </div>
       </main>
 
-      {/* Bottom nav mobile */}
-      <nav className="fixed inset-x-0 bottom-0 z-30 grid border-t border-border bg-background/95 backdrop-blur lg:hidden" style={{ gridTemplateColumns: `repeat(${navItems.length}, minmax(0, 1fr))`, paddingBottom: 'env(safe-area-inset-bottom)' }}>
+      {/* Bottom nav mobile. Com os itens de administração são dez: rola de lado e cada rótulo inteiro ocupa 68px. */}
+      <nav ref={menuRef} className="no-scrollbar fixed inset-x-0 bottom-0 z-30 flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain border-t border-border bg-background/95 backdrop-blur lg:hidden"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         {navItems.map(item => {
-          const Icon = item.icon; const active = view === item.key && !meetingId;
+          const Icon = item.icon; const active = (view === item.key || (item.key === 'agenda' && view === 'presencas')) && !meetingId;
           return (
-            <button key={item.key} onClick={() => go(item.key)} className={cn('flex min-w-0 flex-col items-center gap-1 py-2.5 text-[11px] font-semibold transition-colors', active ? 'text-blood-bright' : 'text-muted-foreground')}>
+            <button key={item.key} onClick={() => go(item.key)} aria-current={active ? 'page' : undefined}
+              className={cn('flex min-w-[68px] shrink-0 snap-center flex-col items-center gap-1 py-2.5 text-[11px] font-semibold transition-colors', active ? 'text-blood-bright' : 'text-muted-foreground')}>
               <Icon className="size-5" /> <span className="max-w-full truncate px-0.5">{item.short ?? item.label}</span>
               <span className={cn('h-0.5 w-6 rounded-full', active ? 'bg-blood' : 'bg-transparent')} />
             </button>

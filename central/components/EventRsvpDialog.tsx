@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Search, Users } from 'lucide-react';
 import { useClub } from '@/store';
 import type { ClubEvent } from '@/types';
-import { fmtLongDateStr } from '@/lib/format';
+import { fmtLongDateStr, cargoHue, memberLabel } from '@/lib/format';
 import { Avatar, Pill, Spinner } from '@/components/common';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,13 +10,6 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
-
-const ROLE_HUE: Record<string, string> = {
-  'DIRETORIA/PRESIDENTE': 'var(--blood)', 'DIRETOR/VICE-PRESIDENTE': 'var(--amber)', 'CONSELHO/SECRETARIO': 'var(--steel)',
-  'DIRETORIA/FINANCEIRO': 'var(--acid)', 'DIRETORIA/DISCIPLINA': 'var(--rust)', 'CONSELHO/MANUTENÇÃO': 'var(--magenta)',
-  'CONSELHO/ESTOQUE': 'var(--violet)', 'FULL PATCH/MENSALIDADE': 'var(--teal)', 'FULL PATCH': 'var(--tan)',
-  'HALF PATCH': 'var(--steel)', 'PROSPECT': 'var(--violet)',
-};
 
 export function EventRsvpDialog({ open, onOpenChange, event }: {
   open: boolean; onOpenChange: (v: boolean) => void; event: ClubEvent | null;
@@ -33,7 +26,7 @@ export function EventRsvpDialog({ open, onOpenChange, event }: {
 
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return members.filter(m => m.active && (!q || `${m.name} ${m.nickname ?? ''} ${m.role}`.toLowerCase().includes(q)));
+    return members.filter(m => m.active && (!q || `${m.name} ${m.nickname ?? ''} ${memberLabel(m)}`.toLowerCase().includes(q)));
   }, [members, query]);
 
   const toggle = async (memberId: string) => {
@@ -75,10 +68,10 @@ export function EventRsvpDialog({ open, onOpenChange, event }: {
                   return (
                     <label key={m.id} className={cn('flex cursor-pointer items-center gap-3 rounded-lg border p-2.5 transition-colors', isConfirmed ? 'border-acid/40 bg-acid/5' : 'border-border hover:border-amber/40')}>
                       <Checkbox checked={isConfirmed} disabled={busy} onCheckedChange={() => void toggle(m.id)} aria-label={`Confirmar presença de ${m.name}`} />
-                      <Avatar name={m.nickname || m.name} size={36} hue={ROLE_HUE[m.role] || 'var(--tan)'} />
+                      <Avatar name={m.nickname || m.name} size={36} hue={cargoHue(m.cargo)} />
                       <div className="min-w-0 flex-1">
                         <div className="truncate text-sm font-semibold text-bone">{m.name}</div>
-                        <div className="truncate text-[11px] font-bold uppercase tracking-wide" style={{ color: ROLE_HUE[m.role] || 'var(--tan)' }}>{m.role}</div>
+                        <div className="truncate text-[11px] font-bold uppercase tracking-wide" style={{ color: cargoHue(m.cargo) }}>{memberLabel(m)}</div>
                       </div>
                       {busy ? <Spinner className="size-4 text-muted-foreground" /> : isConfirmed ? <Pill hue="var(--acid)">Vai</Pill> : null}
                     </label>

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Plus, Search, Pencil, Trash2, Phone, Mail, X, Users, UserCheck, UserX, Link2 } from 'lucide-react';
 import { useClub } from '@/store';
 import { requestBackend } from '@/api';
-import { MEMBER_ROLES, type AppUser, type Member } from '@/types';
+import { MEMBER_CARGOS, type AppUser, type Member } from '@/types';
+import { cargoHue, memberLabel, patchHue } from '@/lib/format';
 import { ConfirmDialog, EmptyState, PageHeader, Pill, UserAvatar, photoSrc } from '@/components/common';
 import { MemberDialog } from '@/components/MemberDialog';
 import { MemberInviteDialog } from '@/components/MemberInviteDialog';
@@ -11,13 +12,6 @@ import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-
-const ROLE_HUE: Record<string, string> = {
-  'DIRETORIA/PRESIDENTE': 'var(--blood)', 'DIRETOR/VICE-PRESIDENTE': 'var(--amber)', 'CONSELHO/SECRETARIO': 'var(--steel)',
-  'DIRETORIA/FINANCEIRO': 'var(--acid)', 'DIRETORIA/DISCIPLINA': 'var(--rust)', 'CONSELHO/MANUTENÇÃO': 'var(--magenta)',
-  'CONSELHO/ESTOQUE': 'var(--violet)', 'FULL PATCH/MENSALIDADE': 'var(--teal)', 'FULL PATCH': 'var(--tan)',
-  'HALF PATCH': 'var(--steel)', 'PROSPECT': 'var(--violet)',
-};
 
 const ACCESS_META: Record<string, { label: string; hue: string }> = {
   none: { label: 'Sem acesso', hue: 'var(--tan)' },
@@ -29,7 +23,7 @@ const ACCESS_META: Record<string, { label: string; hue: string }> = {
 export function Members() {
   const { members, deleteMember, bulkDeleteMembers, bulkActiveMembers, canEdit } = useClub();
   const [query, setQuery] = useState('');
-  const [role, setRole] = useState('Todos');
+  const [cargo, setCargo] = useState('Todos');
   const [activeFilter, setActiveFilter] = useState<'todos' | 'ativos' | 'inativos'>('todos');
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<{ open: boolean; editing?: Member | null }>({ open: false });
@@ -54,10 +48,10 @@ export function Members() {
   const list = useMemo(() => {
     const q = query.trim().toLowerCase();
     return members.filter(m =>
-      (role === 'Todos' || m.role === role) &&
+      (cargo === 'Todos' || m.cargo === cargo) &&
       (activeFilter === 'todos' || (activeFilter === 'ativos' ? m.active : !m.active)) &&
-      (!q || `${m.name} ${m.nickname ?? ''} ${m.role} ${m.phone ?? ''} ${m.email ?? ''}`.toLowerCase().includes(q)));
-  }, [members, query, role, activeFilter]);
+      (!q || `${m.name} ${m.nickname ?? ''} ${memberLabel(m)} ${m.patch ?? ''} ${m.phone ?? ''} ${m.email ?? ''}`.toLowerCase().includes(q)));
+  }, [members, query, cargo, activeFilter]);
 
   const toggle = (id: string) => setChecked(prev => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const activeCount = members.filter(m => m.active).length;
@@ -72,9 +66,9 @@ export function Members() {
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input value={query} onChange={e => setQuery(e.target.value)} placeholder="Buscar por nome, alcunha, cargo…" className="pl-9" />
         </div>
-        <Select value={role} onValueChange={setRole}>
+        <Select value={cargo} onValueChange={setCargo}>
           <SelectTrigger className="w-[160px]"><SelectValue /></SelectTrigger>
-          <SelectContent><SelectItem value="Todos">Todos os cargos</SelectItem>{MEMBER_ROLES.map(r => <SelectItem key={r} value={r}>{r}</SelectItem>)}</SelectContent>
+          <SelectContent><SelectItem value="Todos">Todos os cargos</SelectItem>{MEMBER_CARGOS.map(c => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
         </Select>
         <div className="flex gap-1.5">
           {(['todos', 'ativos', 'inativos'] as const).map(f => (
@@ -105,13 +99,15 @@ export function Members() {
               return (
               <div key={m.id} className={cn('panel group flex items-start gap-3 p-3.5 transition-colors hover:border-amber/40', checked.has(m.id) && 'border-amber/60 bg-amber/5', !m.active && 'opacity-60')}>
                 {canEdit && <Checkbox checked={checked.has(m.id)} onCheckedChange={() => toggle(m.id)} className="mt-1" aria-label={`Selecionar ${m.name}`} />}
-                <UserAvatar name={m.nickname || m.name} size={42} hue={ROLE_HUE[m.role] || 'var(--tan)'} photo={photoSrc(`/api/members/${m.id}/photo`, m.photo_version)} />
+                <UserAvatar name={m.nickname || m.name} size={42} hue={cargoHue(m.cargo)} photo={photoSrc(`/api/members/${m.id}/photo`, m.photo_version)} />
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-semibold text-bone">{m.name}</div>
                   {m.nickname && <div className="truncate text-xs text-amber">“{m.nickname}”</div>}
                   <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                    <span className="rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide" style={{ background: `color-mix(in srgb, ${ROLE_HUE[m.role] || 'var(--tan)'} 16%, transparent)`, color: ROLE_HUE[m.role] || 'var(--tan)' }}>{m.role}</span>
+                    <span className="rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide" style={{ background: `color-mix(in srgb, ${cargoHue(m.cargo)} 16%, transparent)`, color: cargoHue(m.cargo) }}>{memberLabel(m)}</span>
+                    {m.patch && <Pill hue={patchHue(m.patch)}>{m.patch}</Pill>}
                     {!m.active && <Pill hue="var(--tan)">Inativo</Pill>}
+                    {m.pode_fiado && <Pill hue="var(--acid)">Lança fiado</Pill>}
                     {canEdit && <Pill hue={access.hue}>{access.label}</Pill>}
                   </div>
                   {m.phone && <div className="mt-1.5 inline-flex items-center gap-1 text-xs text-muted-foreground"><Phone className="size-3" />{m.phone}</div>}
