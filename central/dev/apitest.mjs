@@ -465,7 +465,7 @@ const forbiddenAta = await req('POST', '/api/whatsapp/ata', { meeting_id: uuid()
 ok(forbiddenAta.status === 403 && forbiddenAta.data.error === 'forbidden', 'member cannot send ata to the group', forbiddenAta);
 
 sec('agenda message + phone normalization (unit)');
-const { agendaListMessage, eventSummary, meetingWhenLine, normalizePhone, presenceAlertMessage, rsvpAlertMessage } = await import('../functions/whatsapp.mjs');
+const { agendaListMessage, eventSummary, meetingWhenLine, normalizePhone, presenceAlertMessage, rsvpAlertMessage, sendAgendaShortList } = await import('../functions/whatsapp.mjs');
 const msg = agendaListMessage([{ id: 'e1', title: 'Festa', kind: 'Festa', event_date: '2026-12-28', start_time: '21:00', location: 'Sede' }], { e1: ['ARTUR', 'BOB'] });
 ok(msg.includes('Confirmados (2)') && msg.includes('• ARTUR') && msg.includes('• BOB'), 'agenda lists confirmed names in a column', msg);
 ok(msg.includes('🎉') && msg.includes('28/12/2026  ·  21:00  ·  Sede'), 'agenda message keeps one emoji per event', msg);
@@ -506,6 +506,42 @@ ok(meetOneMail.text.includes('🚏 Encontro: 20:30 · Posto'), 'e-mail do evento
 ok(normalizePhone('(11) 98888-7777') === '5511988887777', 'normalizePhone BR local -> 55', normalizePhone('(11) 98888-7777'));
 ok(normalizePhone('5511988887777') === '5511988887777', 'normalizePhone full kept', normalizePhone('5511988887777'));
 ok(normalizePhone('123') === null && normalizePhone(null) === null, 'normalizePhone invalid -> null', null);
+
+const shortEvents = Array.from({ length: 5 }, (_, i) => ({ id: `s${i}`, title: `Evento ${i + 1}`, kind: 'Festa', event_date: `2027-0${i + 1}-10`, start_time: '20:00', location: 'Sede' }));
+async function withDeno(env, run) {
+  const prevDeno = globalThis.Deno, prevFetch = globalThis.fetch;
+  globalThis.Deno = { env: { get: n => env[n] ?? null } };
+  const sent = [];
+  try {
+    return { result: await run(sent), sent };
+  } finally {
+    if (prevDeno) globalThis.Deno = prevDeno; else delete globalThis.Deno;
+    globalThis.fetch = prevFetch;
+  }
+}
+async function capturingFetch(sent, okResponse = true) {
+  globalThis.fetch = async (url, init) => {
+    sent.push({ url: String(url), body: JSON.parse(init.body) });
+    if (!okResponse) return { ok: false, status: 500 };
+    return { ok: true, status: 200, json: async () => ({}) };
+  };
+}
+const shortEmpty = await withDeno({}, s => sendAgendaShortList(shortEvents, {}, 3));
+ok(shortEmpty.result.enviados === 0 && shortEmpty.result.falhou === false && shortEmpty.sent.length === 0, 'AGENDA 2027 sem secret não tenta enviar e não falha o botão', shortEmpty);
+const shortNoKey = await withDeno({ WHATSAPP_AGENDA2027_JID: 'grupo-teste@g.us' }, s => sendAgendaShortList(shortEvents, {}, 3));
+ok(shortNoKey.result.enviados === 0 && shortNoKey.result.falhou === true, 'AGENDA 2027 sem EVO_API_KEY marca falha sem lançar', shortNoKey);
+const shortOk = await withDeno({ EVO_API_KEY: 'test-key', WHATSAPP_AGENDA2027_JID: 'grupo-teste@g.us' }, async (sent) => {
+  await capturingFetch(sent);
+  return sendAgendaShortList(shortEvents, {}, 3);
+});
+ok(shortOk.result.enviados === 3 && shortOk.sent.length === 1 && shortOk.sent[0].body.number === 'grupo-teste@g.us', 'AGENDA 2027 recebe exatamente os 3 próximos no JID do secret', shortOk);
+const shortBody = shortOk.sent[0].body.text;
+ok(shortBody.includes('Evento 1') && shortBody.includes('Evento 3') && !shortBody.includes('Evento 4') && shortBody.includes('Agenda Carniceiros MC'), 'recorte curto mantém o formato da lista da agenda', shortBody);
+const shortFive = await withDeno({ EVO_API_KEY: 'test-key', WHATSAPP_AGENDA2027_JID: 'g@g.us' }, async (sent) => {
+  await capturingFetch(sent, false);
+  return sendAgendaShortList(shortEvents.slice(0, 2), {}, 3);
+});
+ok(shortFive.result.enviados === 0 && shortFive.result.falhou === true, 'AGENDA 2027 com a Evolution fora do ar só reporta falha', shortFive);
 
 sec('agenda add permission: leadership cargo (conselho/diretoria)');
 const leadMemberId = uuid();

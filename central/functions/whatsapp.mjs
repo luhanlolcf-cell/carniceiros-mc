@@ -4,6 +4,7 @@ const INSTANCE = 'carniceiros';
 const readEnv = name => { try { return globalThis.Deno?.env.get(name) ?? null; } catch { return null; } };
 const mainGroup = () => readEnv('WHATSAPP_GROUP_JID');
 export const contasGroup = () => readEnv('WHATSAPP_CONTAS_JID');
+const agenda2027Group = () => readEnv('WHATSAPP_AGENDA2027_JID');
 
 const KIND_EMOJI = { 'Festa': '🎉', 'Passeio': '🏍️', 'Reunião': '📋', 'Evento externo': '🌍', 'Open House': '🏠', 'Outro': '📌' };
 const kindEmoji = k => KIND_EMOJI[k] || '📌';
@@ -237,6 +238,20 @@ export async function sendAgendaList(events, confirmados = {}) {
   if (!group) throw new Error('whatsapp_not_configured');
   await evoSend(group, agendaListMessage(events, confirmados));
   return events.length;
+}
+
+// O grupo AGENDA 2027 quer só o próximo compromisso em foco, não a agenda inteira.
+// Falha aqui nunca derruba o envio principal: quem aperta o botão precisa saber qual dos dois não saiu.
+export async function sendAgendaShortList(events, confirmados = {}, limit = 3) {
+  const group = agenda2027Group();
+  if (!group) return { enviados: 0, falhou: false };
+  try {
+    const recorte = events.slice(0, limit);
+    await evoSend(group, agendaListMessage(recorte, confirmados));
+    return { enviados: recorte.length, falhou: false };
+  } catch {
+    return { enviados: 0, falhou: true };
+  }
 }
 
 // Resultado da chamada de um evento: o grupo recebe só ele, com a lista conferida pela liderança.

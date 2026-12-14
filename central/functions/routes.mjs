@@ -1,7 +1,7 @@
 // Dependency injection is only for local tests. index.ts retains Deno.serve.
 // This module never consumes owner IDs, object paths or DB tokens from clients.
 
-import { meetingAtaMessage, notifyEventCreated, notifyMeetingAta, notifyPresenceChange, notifyRsvpChange, sendAgendaList, sendDocument, sendEventRecap, sendImage, sendInviteWhatsApp, sendMeetingAta, sendReminder, normalizePhone, contasGroup } from './whatsapp.mjs';
+import { meetingAtaMessage, notifyEventCreated, notifyMeetingAta, notifyPresenceChange, notifyRsvpChange, sendAgendaList, sendAgendaShortList, sendDocument, sendEventRecap, sendImage, sendInviteWhatsApp, sendMeetingAta, sendReminder, normalizePhone, contasGroup } from './whatsapp.mjs';
 import { isValidEmail, eventEmail, agendaEmail } from './email.mjs';
 import { createAuth } from './auth.mjs';
 import { sniffImageType } from './receiptImage.mjs';
@@ -1829,8 +1829,9 @@ export function application({ db, storage, ai, email, requireUser, BackendError 
       for (const r of confirmed) (confirmados[r.event_id] ||= []).push(nameOf[r.member_id] || '—');
       try {
         const count = await sendAgendaList(list, confirmados);
-        await audit(user, 'whatsapp_send', 'agenda', null, { count });
-        return Response.json({ ok: true, count });
+        const agenda2027 = await sendAgendaShortList(list, confirmados);
+        await audit(user, 'whatsapp_send', 'agenda', null, { count, agenda2027 });
+        return Response.json({ ok: true, count, agenda2027 });
       } catch (error) {
         fail(error?.message === 'whatsapp_not_configured' ? 'whatsapp_not_configured' : 'whatsapp_unavailable', 502);
       }

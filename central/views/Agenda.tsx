@@ -79,7 +79,8 @@ export function Agenda({ onOpenMeeting, onOpenHistory }: { onOpenMeeting?: (id: 
     setSendingWhats(true);
     try {
       const r = await requestBackend('/api/whatsapp/agenda', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-      toast.success(`Resumo/lista enviado ao grupo do WhatsApp (${r.count} evento(s)).`);
+      const extra = r.agenda2027?.enviados ? ` + ${r.agenda2027.enviados} na AGENDA 2027` : r.agenda2027?.falhou ? ' · a AGENDA 2027 não recebeu' : ' · AGENDA 2027 sem grupo configurado';
+      toast.success(`Resumo/lista enviado ao grupo do WhatsApp (${r.count} evento(s))${extra}.`);
     } catch (e) {
       toast.error(message(e));
     } finally {
