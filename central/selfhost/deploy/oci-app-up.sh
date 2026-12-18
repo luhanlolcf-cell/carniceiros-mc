@@ -20,10 +20,11 @@ if [ ! -f .env ]; then
     echo "STATIC_ROOT=/app/dist"
     echo "STORAGE_ROOT=/app/storage"
     echo "STORAGE_BUCKET=app"
-    echo "AI_MODE=fake"
+    echo "AI_MODE=off"
     echo "ALLOW_BOOTSTRAP=1"
     echo "OWNER_ID=local-a"
-    echo "TEST_CONTROLS=1"
+    # Producao nunca expoe as alavancas de teste: quem precisa delas e o container do apitest (oci-test-run.sh).
+    echo "TEST_CONTROLS=0"
   } > .env
   chmod 600 .env
   echo ".env criado"

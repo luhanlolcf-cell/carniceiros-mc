@@ -153,7 +153,8 @@ export async function createApp({ quiet = false } = {}) {
     outgoing.writeHead(response.status, headers);
     if (response.body) Readable.fromWeb(response.body).pipe(outgoing);
     else outgoing.end();
-    if (!quiet) console.log(`${incoming.method} ${incoming.url} ${response.status} ${Date.now() - started}ms`);
+    // Só o caminho, nunca a query: link de convite e URL assinada de arquivo carregam token.
+    if (!quiet) console.log(`${incoming.method} ${String(incoming.url ?? '/').split('?')[0]} ${response.status} ${Date.now() - started}ms`);
   });
 
   return { server, storage, backend, origin: originOf(), close: () => new Promise(resolveClose => server.close(() => backend.close().then(resolveClose))) };

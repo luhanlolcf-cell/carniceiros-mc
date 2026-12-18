@@ -1,8 +1,13 @@
 const INSTANCE = 'carniceiros';
 // O repositório é público: os JIDs identificam os grupos do clube e por isso só existem como Secret do runtime.
 const readEnv = name => { try { return globalThis.Deno?.env.get(name) ?? null; } catch { return null; } };
-// Trocar o host da Evolution não deve exigir publicar de novo: o Secret manda, o ngrok fica só como reserva de rollback.
-const evoBase = () => readEnv('EVO_BASE_URL') ?? 'https://earring-harmless-habitual.ngrok-free.dev';
+// Trocar o host da Evolution não deve exigir publicar de novo: o Secret manda. Sem ele, melhor falhar
+// alto do que mandar a chave da API para um túnel ngrok que já foi desligado e pode ser de outra pessoa.
+const evoBase = () => {
+  const base = readEnv('EVO_BASE_URL');
+  if (!base) throw new Error('whatsapp_not_configured');
+  return base.replace(/\/+$/, '');
+};
 const mainGroup = () => readEnv('WHATSAPP_GROUP_JID');
 export const contasGroup = () => readEnv('WHATSAPP_CONTAS_JID');
 export const agenda2027Group = () => readEnv('WHATSAPP_AGENDA2027_JID');
