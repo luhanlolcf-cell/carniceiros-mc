@@ -537,14 +537,16 @@ const shortNoKey = await withDeno({ WHATSAPP_AGENDA2027_JID: 'grupo-teste@g.us' 
 ok(shortNoKey.result === 'whatsapp_not_configured', 'plano B sem EVO_API_KEY falha em vez de silenciar', shortNoKey);
 const grupoLido = await withDeno({ WHATSAPP_AGENDA2027_JID: 'grupo-teste@g.us' }, () => agenda2027Group());
 ok(grupoLido.result === 'grupo-teste@g.us', 'o JID do AGENDA 2027 vem do secret, nunca do código', grupoLido);
-const shortOk = await withDeno({ EVO_API_KEY: 'test-key', WHATSAPP_AGENDA2027_JID: 'grupo-teste@g.us' }, async (sent) => {
+const shortOk = await withDeno({ EVO_BASE_URL: 'https://evo.test', EVO_API_KEY: 'test-key', WHATSAPP_AGENDA2027_JID: 'grupo-teste@g.us' }, async (sent) => {
   await capturingFetch(sent);
   return sendAgendaJanelaTexto(shortEvents, { s0: ['ARTUR', 'BOB'] });
 });
 ok(shortOk.result === 4 && shortOk.sent.length === 1 && shortOk.sent[0].body.number === 'grupo-teste@g.us', 'plano B manda exatamente os 4 próximos no JID do secret', shortOk);
 const shortBody = shortOk.sent[0].body.text;
 ok(shortBody.includes('Evento 1') && shortBody.includes('Evento 4') && !shortBody.includes('Evento 5') && shortBody.includes('Agenda Carniceiros MC'), 'plano B mantém o formato da lista da agenda', shortBody);
-const shortFive = await withDeno({ EVO_API_KEY: 'test-key', WHATSAPP_AGENDA2027_JID: 'g@g.us' }, async (sent) => {
+const shortNoBase = await withDeno({ EVO_API_KEY: 'test-key', WHATSAPP_AGENDA2027_JID: 'grupo-teste@g.us' }, async () => { try { await sendAgendaJanelaTexto(shortEvents, {}); return 'enviou'; } catch (e) { return e.message; } });
+ok(shortNoBase.result === 'whatsapp_not_configured', 'sem EVO_BASE_URL o plano B falha em vez de procurar túnel herdado', shortNoBase);
+const shortFive = await withDeno({ EVO_BASE_URL: 'https://evo.test', EVO_API_KEY: 'test-key', WHATSAPP_AGENDA2027_JID: 'g@g.us' }, async (sent) => {
   await capturingFetch(sent, false);
   try { await sendAgendaJanelaTexto(shortEvents.slice(0, 2), {}); return 'enviou'; } catch (e) { return e.message; }
 });
@@ -1826,6 +1828,22 @@ ok(relList.status === 200 && Array.isArray(relListBody) && relListBody[0].build 
 const relZip = await fetch(BASE + relOldBody.download.signedUrl);
 ok(relZip.status === 200 && (relZip.headers.get('content-type') || '').includes('zip'), 'URL assinada entrega o zip do bundle', { status: relZip.status, type: relZip.headers.get('content-type') });
 await relZip.body?.cancel();
+// ---- Botão "Baixar o app" da tela Instalar: o instalador que o CI publica ----
+const apkInstAnon = await req('GET', '/api/app/apk');
+ok(apkInstAnon.status === 401, 'instalador do APK exige sessão', { status: apkInstAnon.status, body: apkInstAnon.data });
+const instMemberId = uuid(), instUserId = uuid();
+await req('POST', '/api/members', { id: instMemberId, name: 'Teste Instalador', patch: 'FULL PATCH' }, admin);
+const instCriado = await req('POST', '/api/users', { id: instUserId, name: 'Teste Instalador', member_id: instMemberId }, admin);
+const instJar = jar();
+await req('POST', '/api/auth/accept-invite', { token: instCriado.data.invite_token, email: 'instalador@carniceiros.mc', password: 'SenhaInst123' }, instJar);
+const apkInst = await req('GET', '/api/app/apk', undefined, instJar);
+ok(apkInst.status === 200 && apkInst.data.available === true && /^https:\/\/github\.com\/.+\.apk$/.test(String(apkInst.data.url)) && apkInst.data.size_bytes > 0 && !!apkInst.data.version_name, 'membro comum recebe o instalador publicado', { status: apkInst.status, body: apkInst.data });
+const apkInstBearer = await fetch(API + '/api/app/apk', { headers: { authorization: `Bearer ${apkToken}` } });
+const apkInstBearerBody = await apkInstBearer.json().catch(() => null);
+ok(apkInstBearer.status === 200 && apkInstBearerBody.url === apkInst.data.url, 'o próprio APK (Bearer) lê a mesma versão', { status: apkInstBearer.status, body: apkInstBearerBody });
+await ctl('apk-fail');
+const apkInstFail = await req('GET', '/api/app/apk', undefined, instJar);
+ok(apkInstFail.status === 503 && apkInstFail.data?.error === 'apk_unavailable', 'sem resposta do repositório o instalador falha fechado', { status: apkInstFail.status, body: apkInstFail.data });
 const junkBearer = await fetch(API + '/api/me', { headers: { authorization: 'Bearer nao-sou-token' } });
 const junkBody = await junkBearer.json().catch(() => null);
 ok(junkBearer.status === 401 && junkBody?.error === 'login_required', 'Authorization alheio é ignorado → 401 login_required', { status: junkBearer.status, body: junkBody });

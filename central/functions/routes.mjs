@@ -56,7 +56,7 @@ function eventInstant(evt) {
   return Number.isFinite(ms) ? ms : null;
 }
 
-export function application({ db, storage, ai, email, requireUser, BackendError }) {
+export function application({ db, storage, ai, email, apk, requireUser, BackendError }) {
   const uuid = v => typeof v === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
   const fail = (code, status) => { throw new BackendError(code, status); };
   const auth = createAuth({ db, fail });
@@ -1968,6 +1968,14 @@ export function application({ db, storage, ai, email, requireUser, BackendError 
     if (path === '/api/app/releases' && method === 'GET') {
       await edit();
       return Response.json(rows(await db.from('app_releases').select(RELEASE_COLS).eq('owner_id', user.id).order('build', { ascending: false }).limit(50)));
+    }
+
+    // ---- APK em si: a tela Instalar baixa o instalador que o CI publica, sem link gravado na compilação ----
+    if (path === '/api/app/apk' && method === 'GET') {
+      // Falha fechado: sem o resolvedor (ou sem resposta dele) o instalador não inventa um endereço para o sócio.
+      const release = await Promise.resolve(apk?.latest?.()).catch(() => null);
+      if (!release?.url) fail('apk_unavailable', 503);
+      return Response.json({ available: true, version_name: release.version_name ?? null, size_bytes: release.size_bytes ?? 0, published_at: release.published_at ?? null, url: release.url });
     }
 
     // A janela que o app desenha: os mesmos compromissos que o servidor manda ao grupo AGENDA 2027, com quem confirmou.

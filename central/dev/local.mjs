@@ -32,7 +32,7 @@ const DEFAULTS = {
 export function createMemoryRuntime() {
   const tables = Object.fromEntries(TABLES.map(t => [t, []]));
   const objects = new Map(), signatures = new Map();
-  const state = { user: 'local-a', failList: false, conflict: false, aiFail: false, sentEmails: [], emailFail: false, emailConfigured: true };
+  const state = { user: 'local-a', failList: false, conflict: false, aiFail: false, apkFail: false, sentEmails: [], emailFail: false, emailConfigured: true };
 
   function seed(owner) {
     const now = new Date();
@@ -190,7 +190,7 @@ export function createMemoryRuntime() {
   function reset(empty = false) {
     for (const t of TABLES) tables[t].length = 0;
     objects.clear(); signatures.clear();
-    Object.assign(state, { user: 'local-a', failList: false, conflict: false, aiFail: false, sentEmails: [], emailFail: false, emailConfigured: true });
+    Object.assign(state, { user: 'local-a', failList: false, conflict: false, aiFail: false, apkFail: false, sentEmails: [], emailFail: false, emailConfigured: true });
     if (!empty) seed('local-a');
   }
   reset();
@@ -281,7 +281,18 @@ export function createMemoryRuntime() {
     },
   };
 
-  return { db, storage, ai, email, state, tables, objects, reset, BackendError: LocalError,
+  // O instalador descobre o APK na release do CI; no harness o exemplo é fixo para a suíte não depender da rede.
+  const apk = {
+    async latest() {
+      if (state.apkFail) { state.apkFail = false; throw new LocalError('apk_unavailable', 503); }
+      return {
+        version_name: '1.0.15', size_bytes: 6_471_465, published_at: '2026-12-18T03:30:55Z',
+        url: 'https://github.com/luhanlolcf-cell/carniceiros-mc/releases/download/v1.0.15/Carniceiros-MC.apk',
+      };
+    },
+  };
+
+  return { db, storage, ai, email, apk, state, tables, objects, reset, BackendError: LocalError,
     requireUser(ctx) { if (!ctx.user) throw new LocalError('login_required', 401); return ctx.user; },
     async transfer(request) {
       const url = new URL(request.url), signed = signatures.get(url.searchParams.get('token'));
@@ -296,7 +307,7 @@ export function createMemoryRuntime() {
   };
 }
 
-const controls = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Console local · Carniceiros</title><style>body{font:16px/1.7 system-ui;max-width:720px;margin:48px auto;padding:20px;color:#f2e9dc;background:#16100c}button{font:inherit;padding:10px 14px;margin:6px;border:1px solid #6b4a2f;background:#241a12;color:#f2e9dc;border-radius:8px;cursor:pointer}button:hover{border-color:#e0a458}p{color:#b39b7d}a{color:#e0a458}h1{font-size:22px}</style><h1>Console local · Carniceiros MC</h1><p>Afeta apenas os dados em memória desta execução, sem nuvem. Depois de uma ação, volte ao app e recarregue. As falhas valem só para a próxima requisição correspondente.</p><p><a href="/">← Voltar ao app</a></p><div id="controls"></div><p id="status" role="status"></p><script>const actions={'user-a':'Conta A (admin)','user-b':'Conta B','guest':'Sair da identidade local','fail-list':'Próxima lista falha','conflict':'Próximo save de reunião conflita','ai-fail':'Próxima leitura de IA falha','email-fail':'Próximo e-mail falha','email-off':'E-mail desconfigurado','email-on':'E-mail configurado','clear-emails':'Limpar e-mails capturados','empty':'Esvaziar dados','reset':'Restaurar dados de exemplo'};for(const [action,label]of Object.entries(actions)){const b=document.createElement('button');b.textContent=label;b.onclick=async()=>{const r=await fetch('/__local/control',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action})});document.querySelector('#status').textContent=r.ok?'Aplicado: '+label:'Falhou'};document.querySelector('#controls').append(b)}</script></html>`;
+const controls = `<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Console local · Carniceiros</title><style>body{font:16px/1.7 system-ui;max-width:720px;margin:48px auto;padding:20px;color:#f2e9dc;background:#16100c}button{font:inherit;padding:10px 14px;margin:6px;border:1px solid #6b4a2f;background:#241a12;color:#f2e9dc;border-radius:8px;cursor:pointer}button:hover{border-color:#e0a458}p{color:#b39b7d}a{color:#e0a458}h1{font-size:22px}</style><h1>Console local · Carniceiros MC</h1><p>Afeta apenas os dados em memória desta execução, sem nuvem. Depois de uma ação, volte ao app e recarregue. As falhas valem só para a próxima requisição correspondente.</p><p><a href="/">← Voltar ao app</a></p><div id="controls"></div><p id="status" role="status"></p><script>const actions={'user-a':'Conta A (admin)','user-b':'Conta B','guest':'Sair da identidade local','fail-list':'Próxima lista falha','conflict':'Próximo save de reunião conflita','ai-fail':'Próxima leitura de IA falha','apk-fail':'Próxima leitura do APK falha','email-fail':'Próximo e-mail falha','email-off':'E-mail desconfigurado','email-on':'E-mail configurado','clear-emails':'Limpar e-mails capturados','empty':'Esvaziar dados','reset':'Restaurar dados de exemplo'};for(const [action,label]of Object.entries(actions)){const b=document.createElement('button');b.textContent=label;b.onclick=async()=>{const r=await fetch('/__local/control',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({action})});document.querySelector('#status').textContent=r.ok?'Aplicado: '+label:'Falhou'};document.querySelector('#controls').append(b)}</script></html>`;
 
 export async function startLocalBackend(application, { port = 0 } = {}) {
   const runtime = createMemoryRuntime(), handle = application(runtime);
@@ -327,6 +338,7 @@ export async function startLocalBackend(application, { port = 0 } = {}) {
         else if (action === 'fail-list') runtime.state.failList = true;
         else if (action === 'conflict') runtime.state.conflict = true;
         else if (action === 'ai-fail') runtime.state.aiFail = true;
+        else if (action === 'apk-fail') runtime.state.apkFail = true;
         else if (action === 'email-fail') runtime.state.emailFail = true;
         else if (action === 'email-off') runtime.state.emailConfigured = false;
         else if (action === 'email-on') runtime.state.emailConfigured = true;

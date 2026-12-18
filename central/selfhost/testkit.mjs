@@ -3,7 +3,7 @@ import { BackendError } from './context.mjs';
 // Mesma superfície /__local do harness de memória, para a suíte de 752 asserções rodar contra Postgres real.
 // Só existe quando TEST_CONTROLS=1; numa instalação de produção o servidor nem registra as rotas.
 export function createTestKit({ pool, schema = 'app', ai }) {
-  const state = { sentEmails: [], emailFail: false, emailConfigured: true, aiFail: false, failList: false, conflict: false };
+  const state = { sentEmails: [], emailFail: false, emailConfigured: true, aiFail: false, apkFail: false, failList: false, conflict: false };
   const quote = table => `"${schema}"."${table}"`;
 
   // Sem credencial nenhuma: o envio é capturado para as asserções de destinatário e conteúdo.
@@ -22,10 +22,22 @@ export function createTestKit({ pool, schema = 'app', ai }) {
   };
   const capturedAI = { parseFlyer: armed(args => ai.parseFlyer(args)), readReceipt: armed(args => ai.readReceipt(args)) };
 
+  // O instalador aponta para o artefato que o CI publica; a suíte não depende da rede externa para conferir o botão.
+  const fakeApk = {
+    async latest() {
+      if (state.apkFail) { state.apkFail = false; throw new BackendError('apk_unavailable', 503); }
+      return {
+        version_name: '1.0.15', size_bytes: 6_471_465, published_at: '2026-12-18T03:30:55Z',
+        url: 'https://github.com/luhanlolcf-cell/carniceiros-mc/releases/download/v1.0.15/Carniceiros-MC.apk',
+      };
+    },
+  };
+
   return {
     state,
     email: capturedEmail,
     ai: capturedAI,
+    apk: fakeApk,
     // Dispara antes de chamar a aplicação, igual ao wrapper do harness.
     before: async ({ pathname, method }) => {
       if (state.failList && method === 'GET' && /\/api\/(members|meetings|events|flyers)$/.test(pathname)) {
@@ -45,6 +57,7 @@ export function createTestKit({ pool, schema = 'app', ai }) {
       else if (action === 'email-on') state.emailConfigured = true;
       else if (action === 'email-off') state.emailConfigured = false;
       else if (action === 'ai-fail') state.aiFail = true;
+      else if (action === 'apk-fail') state.apkFail = true;
       else if (action === 'fail-list') state.failList = true;
       else if (action === 'conflict') state.conflict = true;
       else if (action === 'reset-limiter') await pool.query(`DELETE FROM ${quote('auth_limiter')}`);
@@ -67,7 +80,7 @@ export function createTestKit({ pool, schema = 'app', ai }) {
           const list = found.rows.map(row => quote(row.table_name)).join(', ');
           await pool.query(`TRUNCATE ${list} RESTART IDENTITY CASCADE`);
         }
-        Object.assign(state, { sentEmails: [], emailFail: false, emailConfigured: true, aiFail: false, failList: false, conflict: false });
+        Object.assign(state, { sentEmails: [], emailFail: false, emailConfigured: true, aiFail: false, apkFail: false, failList: false, conflict: false });
       } else throw new BackendError('invalid_control', 400);
       return Response.json({ ok: true, action });
     },

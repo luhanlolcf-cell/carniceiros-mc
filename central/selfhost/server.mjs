@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { createDbBackend } from './db.mjs';
 import { createStorageClient } from './storage.mjs';
 import { createRuntimeAI } from './ai.mjs';
+import { createApkSource } from './apk.mjs';
 import { BackendError, createSiteContext, errorResponse, requireUser } from './context.mjs';
 import { createTestKit } from './testkit.mjs';
 import { application } from '../functions/routes.mjs';
@@ -87,9 +88,10 @@ export async function createApp({ quiet = false } = {}) {
   });
   // O cadastro inicial só existe enquanto o site não tem conta: depois o routes fecha sozinho em 409.
   const owner = env.ALLOW_BOOTSTRAP === '1' ? { id: env.OWNER_ID ?? 'local-a' } : null;
+  const apk = createApkSource({ endpoint: env.APK_RELEASES_URL });
   const kit = env.TEST_CONTROLS === '1' ? createTestKit({ pool: backend.pool, schema: schemaName, ai }) : null;
   const handle = application({
-    db: backend.db, storage, email: kit ? kit.email : email, ai: kit ? kit.ai : ai, requireUser, BackendError,
+    db: backend.db, storage, email: kit ? kit.email : email, ai: kit ? kit.ai : ai, apk: kit ? kit.apk : apk, requireUser, BackendError,
   });
   const staticRoot = resolve(env.STATIC_ROOT ?? resolve(here, '..', 'dist'));
 

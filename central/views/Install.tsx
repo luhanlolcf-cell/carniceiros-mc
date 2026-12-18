@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Apple, ArrowLeft, Check, Copy, Download, Info, Smartphone } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { requestBackend } from '@/api';
 import { Pill } from '@/components/common';
 import { isNativeApp, isStandalone, platform, siteOrigin } from '@/lib/device';
 
@@ -58,14 +59,25 @@ function passoPassoIos(url: string) {
 export function Install({ onBack }: { onBack?: () => void }) {
   const [copiado, setCopiado] = useState(false);
   const [guiaCopiado, setGuiaCopiado] = useState(false);
+  const [linkCopiado, setLinkCopiado] = useState(false);
   const [estado, setEstado] = useState({ instalador: false, nativo: false, disp: 'desktop' as ReturnType<typeof platform> });
+  const [apk, setApk] = useState<{ version_name: string | null; size_bytes: number; url: string } | null>(null);
+  const [buscando, setBuscando] = useState(true);
 
   // matchMedia e navigator.standalone só fazem sentido no navegador, depois da montagem.
   useEffect(() => {
     setEstado({ instalador: isStandalone(), nativo: isNativeApp(), disp: platform() });
+    // A versão do instalador vem do site (que pergunta ao repositório): assim publicar uma release nova não exige recompilar.
+    let vivo = true;
+    requestBackend('/api/app/apk')
+      .then(r => { if (vivo) setApk(typeof r?.url === 'string' && r.url.startsWith('https://') ? r : null); })
+      .catch(() => { if (vivo) setApk(null); })
+      .finally(() => { if (vivo) setBuscando(false); });
+    return () => { vivo = false; };
   }, []);
 
   const url = siteOrigin();
+  const tamanhoMb = apk?.size_bytes ? `${(apk.size_bytes / 1_048_576).toFixed(1).replace('.', ',')} MB` : '';
   const copiar = async () => {
     try {
       await navigator.clipboard.writeText(url);
@@ -83,6 +95,17 @@ export function Install({ onBack }: { onBack?: () => void }) {
       toast.success('Passo a passo copiado: cole no grupo.');
     } catch {
       toast.error('Seu navegador bloqueou a cópia automática: siga os passos na tela.');
+    }
+  };
+
+  const copiarLinkApk = async () => {
+    if (!apk?.url) return;
+    try {
+      await navigator.clipboard.writeText(apk.url);
+      setLinkCopiado(true);
+      toast.success('Link do app copiado: cole no grupo.');
+    } catch {
+      toast.error('Seu navegador bloqueou a cópia automática: toque em Baixar o app.');
     }
   };
 
@@ -143,10 +166,34 @@ export function Install({ onBack }: { onBack?: () => void }) {
         </ol>
         <div className="mt-4 rounded-xl border border-border bg-muted/30 p-4">
           <div className="flex items-center gap-2 text-sm font-semibold text-bone"><Download className="size-4 text-amber" /> App do clube (APK)</div>
-          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-            Quem recebe o arquivo <strong className="text-bone">Carniceiros-MC.apk</strong> do administrador não precisa de atalho:
-            o app abre a central já em tela cheia e busca a atualização sozinho quando o clube publica uma versão nova.
-          </p>
+          {apk ? (
+            <>
+              <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+                Versão <strong className="text-bone">{apk.version_name ?? 'mais nova'}</strong>{tamanhoMb ? ` · ${tamanhoMb}` : ''} · só Android.
+                O arquivo vem da publicação do clube: quando sai uma versão nova, este botão já aponta para ela.
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Button asChild>
+                  <a href={apk.url} target="_blank" rel="noreferrer"><Download className="size-4" /> Baixar o app</a>
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => void copiarLinkApk()}>
+                  {linkCopiado ? <Check className="size-4 text-acid" /> : <Copy className="size-4" />} Copiar link
+                </Button>
+              </div>
+              <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                {estado.nativo
+                  ? 'Você está dentro do app: o Android abre o navegador para baixar o arquivo. Não dá para instalar por dentro dele.'
+                  : 'Depois de baixar, abra o arquivo e aceite instalar deste navegador. Instalar por cima não apaga o login nem os dados do clube.'}
+              </p>
+            </>
+          ) : buscando ? (
+            <p className="mt-1.5 text-xs text-muted-foreground">Procurando a versão mais nova do app…</p>
+          ) : (
+            <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
+              A lista de versões não respondeu agora. Recarregue a página; se continuar, peça o arquivo
+              <strong className="text-bone"> Carniceiros-MC.apk </strong> ao administrador.
+            </p>
+          )}
         </div>
       </Card>
 
