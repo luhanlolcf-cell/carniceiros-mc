@@ -7,7 +7,6 @@ import { createAuth } from './auth.mjs';
 import { sniffImageType } from './receiptImage.mjs';
 import { calcularResumo, competenciaHoje, legendaResumo, MENSALIDADE_DESDE, MENSALIDADE_PADRAO_CENTS, renderResumoPng, shiftCompetencia as shiftMes, valoresEmVigor } from './mensalidadeResumo.mjs';
 import { calcularRelatorio, legendaRelatorio, nomeRelatorio, renderRelatorioXlsx } from './mensalidadeRelatorio.mjs';
-import { bridgeDump } from './bridge.mjs';
 
 const MEETING_KINDS = ['Ordinária', 'Extraordinária', 'Emergencial', 'Diretoria'];
 const MEETING_STATUS = ['agendada', 'em_andamento', 'encerrada', 'cancelada'];
@@ -200,8 +199,6 @@ export function application({ db, storage, ai, email, apk, requireUser, BackendE
       return new Response(null, { status: 204, headers: { 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST,PATCH,PUT,DELETE', 'access-control-max-age': '600' } });
     }
     if (path === '/api/health' && method === 'GET') return Response.json({ ok: true });
-    // Espelho auto-hospedado: a chave interna substitui a sessão e a rota morre antes do gate de usuário.
-    if (path === '/api/bridge/dump' && method === 'POST') return await bridgeDump({ request, db, fail, secLog });
     const photoVersion = a => (a.photo_path && a.updated_at ? Math.floor(Date.parse(a.updated_at) / 1000) || null : null);
     const meOf = a => ({ id: a.id, name: a.name, email: a.email ?? null, level: a.level, member_id: a.member_id ?? null, has_photo: !!a.photo_path, photo_version: photoVersion(a) });
     // O binário sempre sai do photo_path gravado na linha: o cliente nunca informa caminho de objeto.

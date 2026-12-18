@@ -2,7 +2,8 @@
 
 Objetivo: o app (páginas, API, banco, arquivos, WhatsApp e e-mail) passar a rodar nas duas
 máquinas da OCI, atendendo pelo domínio `carniceirosmotoclube.com.br` da Locaweb.
-O Site no Qoder Sites continua publicado, mas vira **espelho** (cópia de segurança e reserva).
+O Site no Qoder Sites foi **descontinuado em 18/12/2026**: toda edição (app, funções, schema, dados)
+agora acontece aqui na OCI, e o draft do Sites fica só como cópia morta que ninguém publica.
 
 ## Papel das duas máquinas
 
@@ -25,7 +26,8 @@ cozinha**. Ninguém da rua entra no depósito — só pela porta dos fundos inte
 - [x] Dono correto configurado: `OWNER_ID=01a1c283-bf99-7bbc-9ae7-eccf1919e6a2`.
 - [x] Admin da caixa criado e login comprovado (senha só em `~/carne-app/secrets/admin.txt`, 0600).
 - [x] Backup noturno no crontab: `17 3 * * * /home/ubuntu/carne-app/backup-db.sh` → `~/backups/`.
-- [x] Rota de ponte (`/api/bridge/dump`) escrita, testada e **sem achados no gate de segurança L3**.
+- [x] Rota de ponte (`/api/bridge/dump`) usada na carga inicial e **removida em 18/12** — o Sites
+      foi descontinuado, então nada mais precisa exportar o banco por HTTP.
 - [x] Caddy 2.11.9 instalado em `oci-app` servindo o bundle novo (`/` → 200 por dentro).
 
 **Quem:** eu. **Como conferir:** `ssh oci-free 'docker ps'` e `ssh oci-app 'systemctl is-active caddy'`.
@@ -48,24 +50,21 @@ pela porta 22, então uma regra resolve o acesso público **e** a ponte interna.
 
 ---
 
-## Fase 2 — Levar os dados do Sites para a OCI (você cola a chave, eu publico)
+## Fase 2 — Levar os dados do Sites para a OCI (concluída em 17/12; ponte desligada em 18/12)
 
-A chave `BRIDGE_KEY` já existe no arquivo `~/carne-app/bridge.key` da caixa. **O valor dela nunca
-passa por chat**: você cola direto do clipboard/terminal no painel.
+**Como foi feito** (registro histórico — a rota, o script e a chave não existem mais):
 
-1. **Você:** painel do Site → Configurações → Secrets → criar `BRIDGE_KEY` → colar → salvar.
-   - Se o clipboard foi perdido: `ssh oci-free cat ~/carne-app/bridge.key` no seu terminal.
-2. **Eu:** republico o draft `8df3e0f3-d978-4f8b-9ca5-f456b5ff75a6` (empacotado, gate L3 limpo).
-3. **Eu:** antes de escrever, disparo um backup manual na caixa.
-4. **Eu:** `pull-from-sites.mjs --dry-run` → depois a carga → depois `--include-users`.
-5. **Eu:** confiro contagem por tabela contra o painel do Sites. Referência de 17/12:
-   `members 20 · meetings 1 · pauta_items 6 · attendance 20 · events 17 · event_rsvp 46 ·
-   mensalidade 230 · contas 2 · conta_notas 3 · estoque 29 · flyers 15 · ai_coordination 14 ·
-   reminders 2` (~385 linhas no total).
+1. A caixa gerou `BRIDGE_KEY` em `~/carne-app/bridge.key`; o valor foi colado no painel pelo
+   clipboard e **nunca passou por chat**.
+2. Publicamos o draft do Sites com a rota `/api/bridge/dump` e o `pull-from-sites.mjs` puxou as
+   ~385 linhas (`--dry-run` → carga → `--include-users`).
+3. Conferimos contagem por tabela: `members 20 · meetings 1 · pauta_items 6 · attendance 20 ·
+   events 17 · event_rsvp 46 · mensalidade 230 · contas 2 · conta_notas 3 · estoque 29 ·
+   flyers 15 · ai_coordination 14 · reminders 2`.
 
-**Risco conhecido:** a ponte traz as contas de usuário **sem senha** (por desenho). Cada membro
-precisa redefinir a senha pelo fluxo de convite — o convite dispara e-mail/WhatsApp, então isso é
-**ação externa e pede sua autorização na hora**.
+**Porta fechada:** o Sites foi descontinuado, então a rota exportadora foi **removida do código** e
+o `pull-from-sites.mjs` deletado. As contas vieram **sem senha** por desenho, e cada membro redefine
+pelo fluxo de convite (e-mail/WhatsApp = ação externa, autorizada na hora).
 
 ---
 
@@ -136,7 +135,8 @@ derruba a da OCI com `conflict type=replaced` — por isso a `evolution-api` da 
 ## Fase 8 — Fechar o cerco (eu)
 
 - [ ] Sites marcado como espelho: nenhuma escrita de produção feita nele durante a janela.
-- [ ] Sincronização periódica opcional: `pull-from-sites.mjs` em cron na caixa (só leitura).
+- [x] Sites desligado como fonte: a rota da ponte foi removida e o `pull-from-sites.mjs` deletado
+      (18/12). Nenhuma sincronização periódica — a OCI é a única dona dos dados.
 - [ ] Backup **fora** da OCI: copiar `~/backups/*.sql.gz` para outro lugar (a caixa ser o único
       cópia é risco de perder tudo junto).
 - [ ] Desligar os serviços da VM Debian depois de 7 dias de OCI estável.
@@ -149,7 +149,7 @@ derruba a da OCI com `conflict type=replaced` — por isso a `evolution-api` da 
 | # | Passo | Quem | Bloqueia |
 |---|---|---|---|
 | 1 | Security list 80/443 | você | Fases 4, 6 |
-| 2 | Colar `BRIDGE_KEY` no painel | você | Fase 3 (publicação) |
+| 2 | ~~Colar `BRIDGE_KEY` no painel~~ ponte removida em 18/12 | — | — |
 | 3 | Publicar + puxar as ~385 linhas | eu | Fase 4 |
 | 4 | Importar arquivos que faltam | eu | Fase 4 |
 | 5 | Registros A na Locaweb | você | Fase 4 |
