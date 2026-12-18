@@ -1,6 +1,6 @@
-// Camada do aparelho (APK Capacitor): o bundle roda em https://localhost, então a API precisa de URL
-// absoluta e a sessão vira token do aparelho (o cookie __Host- do site não atravessa a origem).
-const SITE_ORIGIN_FALLBACK = 'https://carniceiros-mc-cijutnkxpsw.qoder.website';
+// Camada do aparelho (APK Capacitor): o bundle roda em https://localhost quando embutido, então a API
+// precisa de URL absoluta e a sessão vira token do aparelho (o cookie __Host- do site não atravessa a origem).
+const SITE_ORIGIN_FALLBACK = 'https://carniceirosmotoclube.com.br';
 
 type CapacitorLike = {
   isNativePlatform?: () => boolean;
@@ -43,7 +43,11 @@ export function bundleBuild(): number {
 export function siteOrigin(): string {
   const configured = import.meta.env.VITE_SITE_URL;
   const value = typeof configured === 'string' ? configured.trim() : '';
-  return (value || SITE_ORIGIN_FALLBACK).replace(/\/+$/, '');
+  // server.url faz a página nascer do próprio site: seguir a origem atual mantém APK e API no mesmo host
+  // (o gateway do Sites recusa escrita de outra origem) e sobrevive a troca de hospedagem sem recompilar.
+  let here = '';
+  try { here = /^https:\/\/(?!localhost)/.test(globalThis.location?.origin ?? '') ? globalThis.location.origin : ''; } catch { here = ''; }
+  return (value || here || SITE_ORIGIN_FALLBACK).replace(/\/+$/, '');
 }
 
 // O token mora no cofre nativo (Keystore); a página só o mantém em memória durante a execução.
