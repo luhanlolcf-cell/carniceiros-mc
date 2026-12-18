@@ -129,7 +129,10 @@ export async function createApp({ quiet = false } = {}) {
     let response;
     try {
       const host = incoming.headers.host ?? '127.0.0.1';
-      const url = new URL(incoming.url ?? '/', `http://${host}`);
+      // Atrás do proxy, a origem canônica é https: sem isto o cookie __Host- e a comparação de origem
+      // nasceriam em http:// e o login não fixa sessão.
+      const proto = incoming.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http';
+      const url = new URL(incoming.url ?? '/', `${proto}://${host}`);
       if (env.ALLOWED_HOST && url.hostname !== new URL(env.ALLOWED_HOST).hostname) {
         // O cookie __Host- só vale na origem canônica: responder fora dela escondiria um mau-configuração.
         if (!['127.0.0.1', 'localhost'].includes(url.hostname)) throw new BackendError('invalid_host', 403);
