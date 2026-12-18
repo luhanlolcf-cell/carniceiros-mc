@@ -84,6 +84,14 @@ export type MensalidadeValor = {
   created_by?: string | null; created_at?: string; updated_at?: string;
 };
 export type MensalidadeValores = { padraoCents: number; vigenteCents: number; valores: MensalidadeValor[] };
+// A mensalidade do mês entregue pronta no /api/me: o painel não precisa descobrir o valor em vigor sozinho.
+export type MinhaMensalidade = { competencia: string; status: MensalidadeStatus; valor_cents: number; observacao: string | null; lancada_em: string | null };
+// Ranking de presença: chamado da reunião + presença conferida no evento, na mesma moeda para todo o clube.
+export type RankingItem = { member_id: string; nome: string; apelido: string | null; reunioes: number; eventos: number; total: number };
+export type RankingClube = {
+  itens: RankingItem[]; base: { reunioes: number; eventos: number };
+  eu: (RankingItem & { posicao: number }) | null;
+};
 // Resumo do ano (lógica da planilha): o servidor calcula a partir do livro-razão e do valor em vigor em cada mês.
 // `fixo` marca o membro com valor próprio no cadastro (nômade): no resumo ele sai da lista do geral.
 export type ResumoDevendo = { id: string; name: string; de: number; ate: number; meses: number; mesesAtrasados: number; atrasadoCents: number; aPagarCents: number; totalCents: number; valorCents: number; fixo: boolean };
@@ -93,6 +101,7 @@ export type ResumoMensalidade = {
   devem: ResumoDevendo[];
   arrecadadoAnoCents: number; arrecadadoMesCents: number; atrasadoCents: number; aPagarCents: number; emAbertoCents: number;
   mesesAtrasados: number; mesesConsiderados: number; desdeMes: number | null; ateMes: number; enviado: string | null;
+  mesFechado: boolean;
 };
 
 export type ContaCategoria = 'Aluguel' | 'Água' | 'Luz' | 'Internet';
@@ -152,7 +161,7 @@ export type Summary = {
 export const MEETING_KINDS = ['Ordinária', 'Extraordinária', 'Emergencial', 'Diretoria'] as const;
 export const EVENT_KINDS = ['Festa', 'Passeio', 'Reunião', 'Evento externo', 'Open House', 'Outro'] as const;
 
-export type SessionUser = { id: string; name: string; email: string | null; level: 'admin' | 'membro'; member_id: string | null; can_agenda: boolean; can_mensalidade: boolean; can_contas: boolean; can_estoque: boolean; can_chamada: boolean; can_fiado?: boolean; has_photo?: boolean; photo_version?: number | null };
+export type SessionUser = { id: string; name: string; email: string | null; level: 'admin' | 'membro'; member_id: string | null; can_agenda: boolean; can_mensalidade: boolean; can_contas: boolean; can_estoque: boolean; can_chamada: boolean; can_fiado?: boolean; has_photo?: boolean; photo_version?: number | null; minha_mensalidade?: MinhaMensalidade | null };
 export type AppUser = { id: string; name: string; email: string | null; level: string; status: 'pendente' | 'ativo' | 'bloqueado'; member_id: string | null; invite_expires: string | null; created_at: string; has_photo?: boolean; photo_version?: number | null };
 export const PAUTA_STATUS: PautaStatus[] = ['pendente', 'em_discussao', 'aprovado', 'rejeitado', 'adiado'];
 export const ATTENDANCE_STATUS: AttendanceStatus[] = ['presente', 'ausente', 'justificado', 'pendente'];

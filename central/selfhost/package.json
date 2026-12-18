@@ -1,0 +1,13 @@
+{
+  "name": "carniceiros-selfhost",
+  "private": true,
+  "type": "module",
+  "description": "Backend auto-hospedado do app Carniceiros MC (mesmo routes.mjs, Postgres e armazenamento em disco próprios).",
+  "engines": { "node": ">=20.11" },
+  "scripts": {
+    "start": "node --env-file=.env server.mjs",
+    "admin": "node --env-file=.env create-admin.mjs",
+    "schema": "node --env-file=.env apply-schema.mjs"
+  },
+  "dependencies": { "pg": "^8.13.1" }
+}

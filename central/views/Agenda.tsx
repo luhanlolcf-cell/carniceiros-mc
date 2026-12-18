@@ -5,6 +5,7 @@ import { useClub } from '@/store';
 import { EVENT_KINDS, type ClubEvent, type Extraction, type MeetingStatus } from '@/types';
 import { eventStarted, fmtLongDateStr, fmtTime, kindHue, monthLabel, parseDateStr, relativeDay, rsvpLocked, toDateStr } from '@/lib/format';
 import { message, requestBackend } from '@/api';
+import { enviarImagemAgenda } from '@/lib/imagemAgenda';
 import { Calendar } from '@/components/ui/calendar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -79,7 +80,11 @@ export function Agenda({ onOpenMeeting, onOpenHistory }: { onOpenMeeting?: (id: 
     setSendingWhats(true);
     try {
       const r = await requestBackend('/api/whatsapp/agenda', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
-      const extra = r.agenda2027?.enviados ? ` + ${r.agenda2027.enviados} na AGENDA 2027` : r.agenda2027?.falhou ? ' · a AGENDA 2027 não recebeu' : ' · AGENDA 2027 sem grupo configurado';
+      // A AGENDA 2027 recebe a janela desenhada no modelo do clube, não mais a lista em texto.
+      const imagem = await enviarImagemAgenda('botao');
+      const extra = imagem === 'enviado' ? ' · imagem dos próximos compromissos na AGENDA 2027'
+        : imagem === 'sem_eventos' ? ' · sem eventos futuros para a AGENDA 2027'
+        : ' · a imagem da AGENDA 2027 não saiu';
       toast.success(`Resumo/lista enviado ao grupo do WhatsApp (${r.count} evento(s))${extra}.`);
     } catch (e) {
       toast.error(message(e));
@@ -269,7 +274,7 @@ export function Agenda({ onOpenMeeting, onOpenHistory }: { onOpenMeeting?: (id: 
       <PageHeader title="Agenda de eventos" subtitle="Marque no calendário ou deixe a IA ler o panfleto da festa."
         actions={(canEdit || canAgenda || canFlyer) ? <>
           {onOpenHistory && <Button variant="outline" onClick={onOpenHistory} title="Histórico de presença nos eventos"><ClipboardList className="size-4 text-amber" /> Histórico</Button>}
-          {canEdit && <Button variant="outline" disabled={sendingWhats} onClick={() => void sendWhats()} title="Envia o resumo/lista dos próximos eventos ao grupo do WhatsApp">
+          {canEdit && <Button variant="outline" disabled={sendingWhats} onClick={() => void sendWhats()} title="Envia a lista ao grupo do WhatsApp e desenha a agenda com os próximos compromissos para o grupo AGENDA 2027">
             {sendingWhats ? <Spinner className="size-4" /> : <MessageCircle className="size-4 text-acid" />} Enviar por Whats
           </Button>}
           {canEdit && <Button variant="outline" disabled={sendingEmail} onClick={() => void sendEmail()} title="Envia a lista dos próximos eventos por e-mail aos membros ativos com e-mail cadastrado">

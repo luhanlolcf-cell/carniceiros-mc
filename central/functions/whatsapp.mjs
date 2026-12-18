@@ -1,10 +1,11 @@
-const EVO_BASE = 'https://earring-harmless-habitual.ngrok-free.dev';
 const INSTANCE = 'carniceiros';
 // O repositório é público: os JIDs identificam os grupos do clube e por isso só existem como Secret do runtime.
 const readEnv = name => { try { return globalThis.Deno?.env.get(name) ?? null; } catch { return null; } };
+// Trocar o host da Evolution não deve exigir publicar de novo: o Secret manda, o ngrok fica só como reserva de rollback.
+const evoBase = () => readEnv('EVO_BASE_URL') ?? 'https://earring-harmless-habitual.ngrok-free.dev';
 const mainGroup = () => readEnv('WHATSAPP_GROUP_JID');
 export const contasGroup = () => readEnv('WHATSAPP_CONTAS_JID');
-const agenda2027Group = () => readEnv('WHATSAPP_AGENDA2027_JID');
+export const agenda2027Group = () => readEnv('WHATSAPP_AGENDA2027_JID');
 
 const KIND_EMOJI = { 'Festa': '🎉', 'Passeio': '🏍️', 'Reunião': '📋', 'Evento externo': '🌍', 'Open House': '🏠', 'Outro': '📌' };
 const kindEmoji = k => KIND_EMOJI[k] || '📌';
@@ -43,7 +44,7 @@ export function normalizePhone(raw) {
 async function evoSend(number, text) {
   const apiKey = Deno.env.get('EVO_API_KEY');
   if (!apiKey) throw new Error('whatsapp_not_configured');
-  const res = await fetch(`${EVO_BASE}/message/sendText/${INSTANCE}`, {
+  const res = await fetch(`${evoBase()}/message/sendText/${INSTANCE}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', apikey: apiKey },
     body: JSON.stringify({ number, text }),
@@ -72,7 +73,7 @@ export async function notifyEventCreated(event) {
   const apiKey = Deno.env.get('EVO_API_KEY');
   const group = mainGroup();
   if (!apiKey || !group) return;
-  await fetch(`${EVO_BASE}/message/sendText/${INSTANCE}`, {
+  await fetch(`${evoBase()}/message/sendText/${INSTANCE}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', apikey: apiKey },
     body: JSON.stringify({ number: group, text: eventSummary(event) }),
@@ -240,18 +241,20 @@ export async function sendAgendaList(events, confirmados = {}) {
   return events.length;
 }
 
-// O grupo AGENDA 2027 quer só o próximo compromisso em foco, não a agenda inteira.
-// Falha aqui nunca derruba o envio principal: quem aperta o botão precisa saber qual dos dois não saiu.
-export async function sendAgendaShortList(events, confirmados = {}, limit = 3) {
+// O grupo AGENDA 2027 quer só os compromissos seguintes em foco, não a agenda inteira. A imagem desenhada
+// no app é o padrão; este texto é o plano B (app sem canvas ou tarefa vencida) para o grupo nunca furar.
+export async function sendAgendaJanelaTexto(eventos, confirmados = {}, limite = 4) {
   const group = agenda2027Group();
-  if (!group) return { enviados: 0, falhou: false };
-  try {
-    const recorte = events.slice(0, limit);
-    await evoSend(group, agendaListMessage(recorte, confirmados));
-    return { enviados: recorte.length, falhou: false };
-  } catch {
-    return { enviados: 0, falhou: true };
-  }
+  if (!group || !globalThis.Deno?.env.get('EVO_API_KEY')) throw new Error('whatsapp_not_configured');
+  const recorte = eventos.slice(0, limite);
+  await evoSend(group, agendaListMessage(recorte, confirmados));
+  return recorte.length;
+}
+
+// No AGENDA 2027 a imagem já é o recado: em cima dela vai só o rótulo, sem repetir a lista em texto.
+export function agendaJanelaLegenda(eventos) {
+  const rotulo = eventos.length === 1 ? '*PRÓXIMO EVENTO*' : `*PRÓXIMOS ${eventos.length} EVENTOS*`;
+  return `${rotulo} -\nMENSAGEM AUTOMÁTICA: CENTRAL CARNICEIROS MC`;
 }
 
 // Resultado da chamada de um evento: o grupo recebe só ele, com a lista conferida pela liderança.
@@ -297,17 +300,18 @@ export async function sendReminder(phone, subject, body) {
 }
 
 // Evolution recebe a imagem como multipart: o arquivo vai no campo "file".
-export async function sendImage(number, bytes, caption, fileName) {
+// O resumo do mês vai como JPEG (desenhado no navegador) e o plano B do servidor é PNG: o tipo é argumento.
+export async function sendImage(number, bytes, caption, fileName, mimeType = 'image/png') {
   const apiKey = Deno.env.get('EVO_API_KEY');
   if (!apiKey) throw new Error('whatsapp_not_configured');
   const form = new FormData();
   form.append('number', number);
   form.append('mediatype', 'image');
-  form.append('mimeType', 'image/png');
+  form.append('mimeType', mimeType);
   form.append('fileName', fileName);
   form.append('caption', caption);
-  form.append('file', new Blob([bytes], { type: 'image/png' }), fileName);
-  const res = await fetch(`${EVO_BASE}/message/sendMedia/${INSTANCE}`, {
+  form.append('file', new Blob([bytes], { type: mimeType }), fileName);
+  const res = await fetch(`${evoBase()}/message/sendMedia/${INSTANCE}`, {
     method: 'POST',
     headers: { apikey: apiKey },
     body: form,
@@ -327,7 +331,7 @@ export async function sendDocument(number, bytes, caption, fileName, mimeType) {
   form.append('fileName', fileName);
   form.append('caption', caption);
   form.append('file', new Blob([bytes], { type: mimeType }), fileName);
-  const res = await fetch(`${EVO_BASE}/message/sendMedia/${INSTANCE}`, {
+  const res = await fetch(`${evoBase()}/message/sendMedia/${INSTANCE}`, {
     method: 'POST',
     headers: { apikey: apiKey },
     body: form,

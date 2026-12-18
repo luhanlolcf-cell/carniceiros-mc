@@ -1,8 +1,10 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { Check } from 'lucide-react';
 import { backendUrl, fetchBlob } from '@/api';
 import { isNativeApp } from '@/lib/device';
 import { cn } from '@/lib/utils';
 import { kindHue, initials } from '@/lib/format';
+import type { FiadoMembro } from '@/types';
 import { Button } from '@/components/ui/button';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 
@@ -24,6 +26,15 @@ export function KindTag({ kind, className }: { kind: string; className?: string 
       <span className="size-1.5 rounded-sm" style={{ background: hue }} />{kind}
     </span>
   );
+}
+
+// A ficha do caderno de fiados num selo só: o caderno e o painel têm de dizer a mesma coisa.
+export function FiadoStatusPill({ m }: { m: FiadoMembro }) {
+  if (m.pago_em) return m.desconto_aplicado
+    ? <Pill hue="var(--acid)"><Check className="size-3" /> Acertou no prazo</Pill>
+    : <Pill hue="var(--tan)">Pago sem desconto</Pill>;
+  if (m.vencido) return <Pill hue="var(--blood)">Prazo vencido</Pill>;
+  return <Pill hue="var(--amber)">Em aberto</Pill>;
 }
 
 export function Avatar({ name, size = 36, hue }: { name: string; size?: number; hue?: string }) {

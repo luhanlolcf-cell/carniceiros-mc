@@ -14,9 +14,22 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Barlow:ital,wght@0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Barlow:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Zilla+Slab:wght@500;600;700&family=Oswald:wght@500;600;700&family=Anton&display=swap" rel="stylesheet" />
   <title>Carniceiros MC · Central do Moto Clube</title>
-  <style>html,body{margin:0;background:#14100b}</style>
+  <style id="cmc-fundo">html,body{margin:0;background:#14100b}</style>
+  <script>
+    // O tema escolhido fica gravado neste aparelho; aplicar antes da primeira pintura evita o flash da cor errada.
+    (function () {
+      var FUNDOS = { motoclube: '#14100b', papel: '#f2ecdf', noite: '#0a1120', aco: '#15171a' };
+      var tema = localStorage.getItem('app.tema') || 'motoclube';
+      if (!FUNDOS[tema]) tema = 'motoclube';
+      document.documentElement.dataset.tema = tema;
+      var fundo = document.getElementById('cmc-fundo');
+      if (fundo) fundo.textContent = 'html,body{margin:0;background:' + FUNDOS[tema] + '}';
+      var meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.content = FUNDOS[tema];
+    })();
+  </script>
 </head>
 <body>
   <div id="root"></div>

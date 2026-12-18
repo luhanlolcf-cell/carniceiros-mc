@@ -1,12 +1,13 @@
 // Dependency injection is only for local tests. index.ts retains Deno.serve.
 // This module never consumes owner IDs, object paths or DB tokens from clients.
 
-import { meetingAtaMessage, notifyEventCreated, notifyMeetingAta, notifyPresenceChange, notifyRsvpChange, sendAgendaList, sendAgendaShortList, sendDocument, sendEventRecap, sendImage, sendInviteWhatsApp, sendMeetingAta, sendReminder, normalizePhone, contasGroup } from './whatsapp.mjs';
+import { meetingAtaMessage, notifyEventCreated, notifyMeetingAta, notifyPresenceChange, notifyRsvpChange, sendAgendaList, agendaJanelaLegenda, sendAgendaJanelaTexto, sendDocument, sendEventRecap, sendImage, sendInviteWhatsApp, sendMeetingAta, sendReminder, normalizePhone, contasGroup, agenda2027Group } from './whatsapp.mjs';
 import { isValidEmail, eventEmail, agendaEmail } from './email.mjs';
 import { createAuth } from './auth.mjs';
 import { sniffImageType } from './receiptImage.mjs';
 import { calcularResumo, competenciaHoje, legendaResumo, MENSALIDADE_DESDE, MENSALIDADE_PADRAO_CENTS, renderResumoPng, shiftCompetencia as shiftMes, valoresEmVigor } from './mensalidadeResumo.mjs';
 import { calcularRelatorio, legendaRelatorio, nomeRelatorio, renderRelatorioXlsx } from './mensalidadeRelatorio.mjs';
+import { bridgeDump } from './bridge.mjs';
 
 const MEETING_KINDS = ['Ordinária', 'Extraordinária', 'Emergencial', 'Diretoria'];
 const MEETING_STATUS = ['agendada', 'em_andamento', 'encerrada', 'cancelada'];
@@ -20,6 +21,10 @@ const PRESENCA_REAL = ['foi', 'nao_foi'];
 const RSVP_LOCK_MS = 60 * 60 * 1000;
 // O membro marca a própria presença na agenda só com estes dois estados.
 const PRESENCE_STATUS = ['presente', 'ausente'];
+// A janela que o grupo AGENDA 2027 recebe: os próximos compromissos do clube, reeditada quando um deles passa.
+const JANELA_AGENDA = 4;
+// O runtime é UTC: o "hoje" da agenda é o dia de Brasília, senão o evento do dia sai da janela de madrugada.
+const hojeSP = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 // A ausência de reunião é obrigada a trazer o motivo escrito pelo próprio membro.
 const JUSTIFICATIVA_MAX = 280;
 const MENSALIDADE_STATUS = ['pago', 'pendente', 'atrasado', 'isento'];
@@ -195,6 +200,8 @@ export function application({ db, storage, ai, email, requireUser, BackendError 
       return new Response(null, { status: 204, headers: { 'access-control-allow-headers': 'authorization,content-type', 'access-control-allow-methods': 'GET,POST,PATCH,PUT,DELETE', 'access-control-max-age': '600' } });
     }
     if (path === '/api/health' && method === 'GET') return Response.json({ ok: true });
+    // Espelho auto-hospedado: a chave interna substitui a sessão e a rota morre antes do gate de usuário.
+    if (path === '/api/bridge/dump' && method === 'POST') return await bridgeDump({ request, db, fail, secLog });
     const photoVersion = a => (a.photo_path && a.updated_at ? Math.floor(Date.parse(a.updated_at) / 1000) || null : null);
     const meOf = a => ({ id: a.id, name: a.name, email: a.email ?? null, level: a.level, member_id: a.member_id ?? null, has_photo: !!a.photo_path, photo_version: photoVersion(a) });
     // O binário sempre sai do photo_path gravado na linha: o cliente nunca informa caminho de objeto.
@@ -363,21 +370,22 @@ export function application({ db, storage, ai, email, requireUser, BackendError 
       });
     };
     const agendaBroadcastList = async () => {
-      const today = new Date().toISOString().slice(0, 10);
-      const evs = rows(await db.from('events').select('id,title,kind,location,meetup_location,meetup_time,event_date,start_time,end_time').eq('owner_id', user.id).order('event_date', { ascending: true }).limit(400));
+      const today = hojeSP();
+      const evs = rows(await db.from('events').select('id,title,kind,location,meetup_location,meetup_time,event_date,start_time,end_time,fixado').eq('owner_id', user.id).order('event_date', { ascending: true }).limit(400));
       const mts = await meetingAgendaItems();
       return [...evs, ...mts].filter(e => e.event_date >= today)
         .sort((a, b) => a.event_date.localeCompare(b.event_date) || String(a.start_time || '').localeCompare(String(b.start_time || '')));
     };
-    // Lista + nomes confirmados: o mesmo corpo serve para o envio real e para a prova individual.
-    const agendaBroadcast = async () => {
-      const list = await agendaBroadcastList();
+    // Nomes de quem confirmou por evento: é o que a lista em texto e a imagem do grupo mostram juntos.
+    const confirmadosDaAgenda = async () => {
       const confirmed = rows(await db.from('event_rsvp').select('event_id,member_id').eq('owner_id', user.id).eq('status', 'confirmado').limit(1000));
       const nameOf = Object.fromEntries(rows(await db.from('members').select('id,name').eq('owner_id', user.id).limit(300)).map(m => [m.id, m.name]));
       const confirmados = {};
       for (const r of confirmed) (confirmados[r.event_id] ||= []).push(nameOf[r.member_id] || '—');
-      return { list, confirmados };
+      return confirmados;
     };
+    // Lista + nomes confirmados: o mesmo corpo serve para o envio real e para a prova individual.
+    const agendaBroadcast = async () => ({ list: await agendaBroadcastList(), confirmados: await confirmadosDaAgenda() });
     // ATA do grupo: os mesmos blocos que a sala de reunião mostra, montados na hora do encerramento.
     const meetingAta = async meetingId => {
       const m = await owned('meetings', meetingId, user, 'id,title,kind,location,scheduled_at,ata_abertura,ata_encerramento,ata_topicos');
@@ -427,6 +435,27 @@ export function application({ db, storage, ai, email, requireUser, BackendError 
     const concluirMarca = async (chave, cerca, record) => {
       rows(await db.from('ai_coordination').update({ record }).eq('lock_key', chave).eq('fence', cerca).select('lock_key'));
     };
+    // A imagem boa do grupo é desenhada no app (fonte certa, brasão, valores do ano). Quando quem acessa
+    // mexe na planilha, o servidor marca uma tarefa e espera: `pedido_app_em` não trava envio nenhum.
+    // Se ninguém assumir em 10 minutos, o próximo acesso manda o PNG do servidor para o mês não furar.
+    const emCurso = registro => !!registro?.reservado_em && Date.now() - Date.parse(registro.reservado_em) < 10 * 60 * 1000;
+    const falhaRecente = registro => !!registro?.falhou_em && Date.now() - Date.parse(registro.falhou_em) < 6 * 60 * 60 * 1000;
+    const tarefaLivre = registro => !registro?.enviado_em && !emCurso(registro) && !falhaRecente(registro);
+    const tarefaVencida = registro => !!registro?.pedido_app_em && Date.now() - Date.parse(registro.pedido_app_em) > 10 * 60 * 1000;
+    const marcarTarefaApp = async (chave, competencia) => {
+      const atual = await lerMarca(chave);
+      if (!tarefaLivre(atual?.record)) return false;
+      if (atual?.record?.pedido_app_em) return true;
+      const pedido = { competencia, pedido_app_em: new Date().toISOString() };
+      if (!atual) {
+        const inserida = rows(await db.from('ai_coordination').insertIfAbsent(
+          { lock_key: chave, record: pedido, lease_owner: null, lease_expires: '0', fence: 1 }, { onConflict: 'lock_key' }).select('lock_key'));
+        return inserida?.length ? true : !!(await lerMarca(chave))?.record?.pedido_app_em;
+      }
+      rows(await db.from('ai_coordination').update({ record: pedido, fence: Number(atual.fence) + 1 })
+        .eq('lock_key', chave).eq('fence', Number(atual.fence)).select('lock_key'));
+      return true;
+    };
     // Histórico do valor do clube: cada reajuste vale da competência dele em diante.
     const VALOR_COLS = 'id,competencia,valor_cents,observacao,created_by,created_at,updated_at';
     const valoresDoClube = async () => rows(await db.from('mensalidade_valores').select(VALOR_COLS).eq('owner_id', user.id).order('competencia', { ascending: true }).limit(240));
@@ -438,18 +467,22 @@ export function application({ db, storage, ai, email, requireUser, BackendError 
       ]);
       return calcularResumo(rows(membros), rows(lancamentos), { ano, mes, valores });
     };
-    const enviarResumo = async (competencia, automatico, forcar = false) => {
-      const chave = marcaResumo(competencia);
+    // `imagem` é o JPEG desenhado no navegador (padrão do relatório). Sem ela, o servidor desenha o próprio PNG.
+    // `opcoes.sufixo` separa as travas: o retrato parcial da reunião não come o resumo final do dia 1.
+    const enviarResumo = async (competencia, automatico, forcar = false, imagem = null, opcoes = {}) => {
+      const chave = marcaResumo(competencia, opcoes.sufixo ?? '');
       const reserva = await reservarMarca(chave, competencia, forcar);
       if (!reserva) return null;
       try {
         const resumo = await resumoDe(...competencia.split('-').map(Number));
         const grupoContas = contasGroup();
         if (!grupoContas) throw new Error('whatsapp_not_configured');
-        await sendImage(grupoContas, await renderResumoPng(resumo), legendaResumo(resumo), `mensalidades-${competencia}.png`);
+        const arquivo = imagem ? { bytes: imagem.bytes, nome: `mensalidades-${competencia}.jpg`, type: imagem.type }
+          : { bytes: await renderResumoPng(resumo), nome: `mensalidades-${competencia}.png`, type: 'image/png' };
+        await sendImage(grupoContas, arquivo.bytes, legendaResumo(resumo, { parcial: !!opcoes.parcial }), arquivo.nome, arquivo.type);
         const enviado = { competencia, enviado_em: new Date().toISOString(), automatico, por: user.name };
         await concluirMarca(chave, reserva.cerca, { competencia, ...enviado });
-        await audit(user, 'mensalidade_resumo_enviado', 'mensalidade', competencia, { automatico, pagaram: resumo.pagaram.length + resumo.isentos.length, devem: resumo.devem.length, emAbertoCents: resumo.emAbertoCents });
+        await audit(user, 'mensalidade_resumo_enviado', 'mensalidade', competencia, { automatico, sufixo: opcoes.sufixo ?? null, com_imagem_do_app: !!imagem, pagaram: resumo.pagaram.length + resumo.isentos.length, devem: resumo.devem.length, emAbertoCents: resumo.emAbertoCents });
         // O primeiro envio manual arma o resumo automático do dia 1 dos próximos meses.
         rows(await db.from('ai_coordination').insertIfAbsent(
           { lock_key: marcaResumo('auto', ''), record: { armado_em: enviado.enviado_em, competencia }, lease_owner: null, lease_expires: '0', fence: 1 }, { onConflict: 'lock_key' }).select('lock_key'));
@@ -460,16 +493,83 @@ export function application({ db, storage, ai, email, requireUser, BackendError 
       }
     };
     // Resumo automático: no primeiro acesso do mês, o grupo Contas recebe o resumo do mês que fechou.
+    // Devolve a competência que o app deve desenhar e mandar (null = nada para o app fazer).
     const tickResumoMensal = async () => {
+      let pendente = null;
       try {
         const anterior = shiftMes(competenciaHoje(), -1);
-        const auto = await lerMarca(marcaResumo('auto', ''));
-        if (!auto?.record || anterior < auto.record.competencia) return;
-        if ((await lerMarca(marcaResumo(anterior)))?.record?.enviado_em) return;
-        await enviarResumo(anterior, true);
+        const chave = marcaResumo(anterior);
+        const [auto, marca] = await Promise.all([lerMarca(marcaResumo('auto', '')), lerMarca(chave)]);
+        if (auto?.record && anterior >= auto.record.competencia && tarefaLivre(marca?.record)) {
+          if (await mensalidadeAllowed() && !tarefaVencida(marca?.record) && await marcarTarefaApp(chave, anterior)) pendente = anterior;
+          else await enviarResumo(anterior, true);
+        }
       } catch { /* sem WhatsApp neste instante: o próximo acesso tenta de novo */ }
+      try {
+        const atual = competenciaHoje();
+        const reuniao = await lerMarca(marcaResumo(atual, ':reuniao'));
+        if (reuniao?.record?.pedido_app_em && tarefaVencida(reuniao.record)) {
+          await enviarResumo(atual, true, false, null, { sufixo: ':reuniao', parcial: true });
+        }
+      } catch { /* o retrato tenta no próximo acesso */ }
+      return pendente;
     };
-    if (method === 'GET' && (path === '/api/me' || path === '/api/mensalidade')) await tickResumoMensal();
+    const resumoPendente = method === 'GET' && (path === '/api/me' || path === '/api/mensalidade') ? await tickResumoMensal() : null;
+
+    // ---- Janela de compromissos do grupo AGENDA 2027 ----
+    // A imagem é desenhada no app (mesmo modelo da planilha de mensalidades) e a trava é chaveada pela data do
+    // primeiro compromisso mostrado: enquanto aquele dia não passa, a janela já está enviada. Passou, nasce outra
+    // trava e o grupo recebe a agenda nova com os próximos compromissos.
+    const MARCA_AGENDA = 'agenda_imagem';
+    const chaveAgendaJanela = desde => `${MARCA_AGENDA}:${user.id}:janela:${desde}`;
+    const chaveAgendaAuto = () => `${MARCA_AGENDA}:${user.id}:auto`;
+    const agendaJanela = async () => {
+      const eventos = (await agendaBroadcastList()).slice(0, JANELA_AGENDA);
+      return { eventos, confirmados: await confirmadosDaAgenda(), desde: eventos[0]?.event_date ?? null, ate: eventos[eventos.length - 1]?.event_date ?? null };
+    };
+    // Sem a imagem do app, o grupo recebe o texto da mesma janela: o compromisso nunca fura por causa de visual.
+    const enviarAgenda = async ({ imagem = null, automatico = false, forcar = false } = {}) => {
+      const janela = await agendaJanela();
+      if (!janela.eventos.length) return null;
+      const chave = chaveAgendaJanela(janela.desde);
+      const reserva = await reservarMarca(chave, janela.desde, forcar);
+      if (!reserva) return null;
+      try {
+        const grupo = agenda2027Group();
+        if (!grupo) throw new Error('whatsapp_not_configured');
+        const legenda = agendaJanelaLegenda(janela.eventos);
+        if (imagem) await sendImage(grupo, imagem.bytes, legenda, `agenda-${janela.desde}.jpg`, imagem.type);
+        else await sendAgendaJanelaTexto(janela.eventos, janela.confirmados, JANELA_AGENDA);
+        const enviado = { desde: janela.desde, ate: janela.ate, eventos: janela.eventos.length, imagem: !!imagem, enviado_em: new Date().toISOString(), automatico, por: user.name };
+        await concluirMarca(chave, reserva.cerca, enviado);
+        await audit(user, 'whatsapp_agenda_enviada', 'agenda', janela.desde, { automatico, imagem: !!imagem, eventos: enviado.eventos, desde: janela.desde, ate: janela.ate });
+        // O primeiro envio manual liga a janela automática dos meses seguintes: nada é inscrito sem um botão.
+        if (!automatico) rows(await db.from('ai_coordination').insertIfAbsent(
+          { lock_key: chaveAgendaAuto(), record: { armado_em: enviado.enviado_em, desde: janela.desde }, lease_owner: null, lease_expires: '0', fence: 1 }, { onConflict: 'lock_key' }).select('lock_key'));
+        return enviado;
+      } catch (error) {
+        await concluirMarca(chave, reserva.cerca, { desde: janela.desde, enviado_em: reserva.anterior?.enviado_em ?? null, falhou_em: new Date().toISOString() }).catch(() => {});
+        throw error;
+      }
+    };
+    // Tick: roda em todo /api/me, mas só faz alguma coisa depois de alguém ligar a janela no botão da Agenda.
+    const tickAgendaJanela = async () => {
+      try {
+        if (!(await lerMarca(chaveAgendaAuto()))?.record) return null;
+        if (!(await agendaAllowed())) return null;
+        const janela = await agendaJanela();
+        if (!janela.eventos.length) return null;
+        const chave = chaveAgendaJanela(janela.desde);
+        const marca = await lerMarca(chave);
+        if (marca?.record?.enviado_em || emCurso(marca?.record)) return null;
+        if (falhaRecente(marca?.record)) return null;
+        // O app desenha enquanto estiver acordado; se a tarefa venceu, o texto cobre a janela.
+        if (!tarefaVencida(marca?.record) && await marcarTarefaApp(chave, janela.desde)) return janela.desde;
+        await enviarAgenda({ automatico: true });
+      } catch { /* sem WhatsApp neste instante: o próximo acesso tenta de novo */ }
+      return null;
+    };
+    const agendaPendente = method === 'GET' && path === '/api/me' ? await tickAgendaJanela() : null;
 
     const consultaResumo = () => {
       const q = new URL(request.url).searchParams;
@@ -488,12 +588,31 @@ export function application({ db, storage, ai, email, requireUser, BackendError 
     }
     if (path === '/api/mensalidade/resumo/enviar' && method === 'POST') {
       await mensalidadeEdit();
-      const body = await input(request);
-      if (!isCompetencia(body?.competencia)) fail('invalid_input', 400);
-      const jaEnviado = (await lerMarca(marcaResumo(body.competencia)))?.record?.enviado_em ?? null;
-      if (jaEnviado && body?.confirmar !== true) fail('resumo_ja_enviado', 409);
+      // Com content-type de imagem, o corpo é o JPEG cru do app (JSON tem teto de 16 KB) e a competência vai na query.
+      const query = new URL(request.url).searchParams;
+      const comImagem = (request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase().startsWith('image/');
+      const corpo = comImagem ? {} : await input(request);
+      const competencia = comImagem ? query.get('competencia') : corpo?.competencia;
+      const confirmar = comImagem ? query.get('confirmar') === '1' : corpo?.confirmar === true;
+      // `motivo` diz por que a imagem está sendo mandada: sem motivo é o botão do mês, `auto` é o dia 1 e
+      // `reuniao` é o retrato da Ordinária. Só os nomes da lista valem — a trava é montada por sufixo, então
+      // um valor livre faria qualquer cliente escrever na marca de outro envio.
+      const MOTIVOS = { auto: { sufixo: '', parcial: false }, reuniao: { sufixo: ':reuniao', parcial: true } };
+      const motivoBruto = (comImagem ? query.get('motivo') : corpo?.motivo) ?? '';
+      if (motivoBruto !== '' && !Object.hasOwn(MOTIVOS, motivoBruto)) fail('invalid_input', 400);
+      const motivo = motivoBruto === '' ? null : MOTIVOS[motivoBruto];
+      if (!isCompetencia(competencia)) fail('invalid_input', 400);
+      const jaEnviado = (await lerMarca(marcaResumo(competencia, motivo?.sufixo ?? '')))?.record?.enviado_em ?? null;
+      if (jaEnviado && !confirmar) fail('resumo_ja_enviado', 409);
+      let imagem = null;
+      if (comImagem) {
+        const bytes = await readBytes(request, 2 * 1024 * 1024);
+        const type = sniffImageType(bytes);
+        if (!bytes.length || !IMAGE_TYPES.includes(type)) fail('invalid_upload', 422);
+        imagem = { bytes, type };
+      }
       let enviado = null;
-      try { enviado = await enviarResumo(body.competencia, false, !!jaEnviado); }
+      try { enviado = await enviarResumo(competencia, !!motivo, !!jaEnviado, imagem, motivo ?? {}); }
       catch (error) { fail(error?.message === 'whatsapp_not_configured' ? 'whatsapp_not_configured' : 'whatsapp_unavailable', 502); }
       if (!enviado) fail('resumo_enviando', 409);
       return Response.json({ ok: true, enviado, reenvio: !!jaEnviado });
@@ -675,7 +794,29 @@ export function application({ db, storage, ai, email, requireUser, BackendError 
     }
 
 
-    if (path === '/api/me' && method === 'GET') return Response.json({ ...meOf(account), ...(await flags()) });
+    if (path === '/api/me' && method === 'GET') {
+      // O painel mostra a mensalidade do mês do integrante sem rodada extra de requests: mesma regra do quadro
+      // (valor do clube em vigor na competência, valor próprio do cadastro quando existe).
+      let minhaMensalidade = null;
+      if (user.member_id) {
+        const competencia = competenciaHoje();
+        const [linhas, fichas, valores] = await Promise.all([
+          db.from('mensalidade').select('status,observacao,updated_at').eq('owner_id', user.id).eq('member_id', user.member_id).eq('competencia', competencia).limit(1),
+          db.from('members').select('mensalidade_cents').eq('owner_id', user.id).eq('id', user.member_id).limit(1),
+          valoresDoClube(),
+        ]);
+        const lancada = rows(linhas)[0] ?? null;
+        const fixo = rows(fichas)[0]?.mensalidade_cents ?? null;
+        minhaMensalidade = {
+          competencia,
+          status: lancada?.status ?? 'pendente',
+          valor_cents: fixo && fixo > 0 ? fixo : valoresEmVigor(valores)(competencia),
+          observacao: lancada?.observacao ?? null,
+          lancada_em: lancada?.updated_at ?? null,
+        };
+      }
+      return Response.json({ ...meOf(account), ...(await flags()), minha_mensalidade: minhaMensalidade, resumo_pendente: resumoPendente, agenda_pendente: agendaPendente });
+    }
 
     // ---- Perfil próprio: cada usuário edita só o seu registro ----
     if (path === '/api/me' && method === 'PATCH') {
@@ -932,12 +1073,22 @@ export function application({ db, storage, ai, email, requireUser, BackendError 
         }
       } catch { ata = 'falhou'; }
       // A reunião já está encerrada: o relatório é consequência, e um erro nele não desfaz o fim da reunião.
-      let relatorio = null, atrasados = null;
+      let relatorio = null, atrasados = null, retrato = null, retratoCompetencia = null;
       if (current.kind === 'Ordinária') {
         const partes = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit' }).formatToParts(new Date(current.scheduled_at)).map(p => [p.type, p.value]));
         const competencia = `${partes.year}-${partes.month}`;
         // Primeiro o livro-razão fica honesto, depois a planilha sai: quem lê o grupo vê o atraso lançado.
         try { if (await atrasadoAutomatico()) atrasados = await marcarAtrasados(competencia); } catch { atrasados = null; }
+        // O retrato do mês ao fechar a reunião vale uma vez por competência e não atrapalha o resumo final do dia 1.
+        // Quem encerrou mexe na planilha? Então a imagem sai do app (o padrão do grupo); senão é o PNG na hora.
+        try {
+          if (await lerMarca(marcaResumo('auto', ''))) {
+            const chave = marcaResumo(competencia, ':reuniao');
+            if ((await lerMarca(chave))?.record?.enviado_em) retrato = 'ja_enviado';
+            else if (await mensalidadeAllowed() && await marcarTarefaApp(chave, competencia)) { retrato = 'pelo_app'; retratoCompetencia = competencia; }
+            else retrato = (await enviarResumo(competencia, true, false, null, { sufixo: ':reuniao', parcial: true })) ? 'enviado' : 'enviando';
+          }
+        } catch { retrato = 'falhou'; }
         try {
           if (await relatorioAutomatico()) {
             relatorio = (await lerMarca(marcaRelatorio(competencia)))?.record?.enviado_em ? 'ja_enviado'
@@ -945,7 +1096,7 @@ export function application({ db, storage, ai, email, requireUser, BackendError 
           }
         } catch { relatorio = 'falhou'; }
       }
-      return Response.json({ ...updated[0], ata, relatorio, atrasados });
+      return Response.json({ ...updated[0], ata, relatorio, atrasados, retrato, retrato_competencia: retratoCompetencia });
     }
 
     // ---- Pauta items ----
@@ -1819,22 +1970,44 @@ export function application({ db, storage, ai, email, requireUser, BackendError 
       return Response.json(rows(await db.from('app_releases').select(RELEASE_COLS).eq('owner_id', user.id).order('build', { ascending: false }).limit(50)));
     }
 
+    // A janela que o app desenha: os mesmos compromissos que o servidor manda ao grupo AGENDA 2027, com quem confirmou.
+    if (path === '/api/whatsapp/agenda' && method === 'GET') {
+      await agenda();
+      return Response.json({ ...(await agendaJanela()), limite: JANELA_AGENDA });
+    }
     if (path === '/api/whatsapp/agenda' && method === 'POST') {
       await edit();
       await input(request);
-      const list = await agendaBroadcastList();
-      const confirmed = rows(await db.from('event_rsvp').select('event_id,member_id').eq('owner_id', user.id).eq('status', 'confirmado').limit(1000));
-      const nameOf = Object.fromEntries(rows(await db.from('members').select('id,name').eq('owner_id', user.id).limit(300)).map(m => [m.id, m.name]));
-      const confirmados = {};
-      for (const r of confirmed) (confirmados[r.event_id] ||= []).push(nameOf[r.member_id] || '—');
+      const { list, confirmados } = await agendaBroadcast();
       try {
         const count = await sendAgendaList(list, confirmados);
-        const agenda2027 = await sendAgendaShortList(list, confirmados);
-        await audit(user, 'whatsapp_send', 'agenda', null, { count, agenda2027 });
-        return Response.json({ ok: true, count, agenda2027 });
+        await audit(user, 'whatsapp_send', 'agenda', null, { count });
+        return Response.json({ ok: true, count });
       } catch (error) {
         fail(error?.message === 'whatsapp_not_configured' ? 'whatsapp_not_configured' : 'whatsapp_unavailable', 502);
       }
+    }
+    // O JPEG da janela chega desenhado no navegador, cru no corpo (JSON tem teto de 16 KB). `motivo` separa o
+    // reenvio manual — que força, porque foi pedido — do disparo automático, que só vale com tarefa marcada.
+    if (path === '/api/whatsapp/agenda/imagem' && method === 'POST') {
+      await agenda();
+      const q = new URL(request.url).searchParams;
+      const motivo = q.get('motivo') ?? 'botao';
+      if (motivo !== 'botao' && motivo !== 'auto') fail('invalid_input', 400);
+      const bytes = await readBytes(request, 2 * 1024 * 1024);
+      const type = sniffImageType(bytes);
+      if (!bytes.length || !IMAGE_TYPES.includes(type)) fail('invalid_upload', 422);
+      const janela = await agendaJanela();
+      if (!janela.eventos.length) fail('agenda_vazia', 409);
+      if (motivo === 'auto') {
+        const marca = await lerMarca(chaveAgendaJanela(janela.desde));
+        if (marca?.record?.enviado_em || !marca?.record?.pedido_app_em) fail('agenda_sem_tarefa', 409);
+      }
+      let enviado = null;
+      try { enviado = await enviarAgenda({ imagem: { bytes, type }, automatico: motivo === 'auto', forcar: motivo === 'botao' }); }
+      catch (error) { fail(error?.message === 'whatsapp_not_configured' ? 'whatsapp_not_configured' : 'whatsapp_unavailable', 502); }
+      if (!enviado) fail('agenda_enviando', 409);
+      return Response.json({ ok: true, enviado });
     }
     // Botão "Enviar ata ao grupo" na sala: aqui o erro de envio chega ao usuário em vez de virar silêncio.
     if (path === '/api/whatsapp/ata' && method === 'POST') {
@@ -1973,6 +2146,33 @@ export function application({ db, storage, ai, email, requireUser, BackendError 
         if (error instanceof BackendError) throw error;
         fail(code, error?.status || 503);
       }
+    }
+
+    // ---- Ranking de presença ----
+    // Duas chamadas alimentam o ranking: a da reunião (attendance) e a conferida no evento (presenca_real).
+    if (path === '/api/ranking' && method === 'GET') {
+      const [chamadas, conferidas, roster] = await Promise.all([
+        db.from('attendance').select('meeting_id,member_id,status').eq('owner_id', user.id).limit(1000),
+        db.from('event_rsvp').select('event_id,member_id,presenca_real').eq('owner_id', user.id).limit(1000),
+        db.from('members').select('id,name,nickname,active').eq('owner_id', user.id).order('name', { ascending: true }).limit(300),
+      ]);
+      const presentes = rows(chamadas).filter(r => r.status === 'presente');
+      // Só conta o que a liderança conferiu na chamada do evento ('foi'); confirmação de agenda não é presença.
+      const noEvento = rows(conferidas).filter(r => r.presenca_real === 'foi');
+      const somar = (lista, chave) => lista.reduce((m, r) => m.set(r[chave], (m.get(r[chave]) ?? 0) + 1), new Map());
+      const emReuniao = somar(presentes, 'member_id');
+      const emEvento = somar(noEvento, 'member_id');
+      const itens = rows(roster).filter(m => m.active !== false).map(m => {
+        const reunioes = emReuniao.get(m.id) ?? 0;
+        const eventos = emEvento.get(m.id) ?? 0;
+        return { member_id: m.id, nome: m.name, apelido: m.nickname ?? null, reunioes, eventos, total: reunioes + eventos };
+      }).sort((a, b) => b.total - a.total || a.nome.localeCompare(b.nome));
+      const meu = user.member_id ? itens.findIndex(i => i.member_id === user.member_id) : -1;
+      return Response.json({
+        itens,
+        base: { reunioes: new Set(presentes.map(r => r.meeting_id)).size, eventos: new Set(noEvento.map(r => r.event_id)).size },
+        eu: meu >= 0 ? { posicao: meu + 1, ...itens[meu] } : null,
+      });
     }
 
     // ---- Summary ----

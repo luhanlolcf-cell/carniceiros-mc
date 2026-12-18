@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { useClub } from '@/store';
 import { FIADO_DESCONTO_PCT, type FiadoLancamento, type FiadoMembro, type FiadoResumo } from '@/types';
 import { brl, competenciaLabel, currentCompetencia, parseBRL, shiftCompetencia } from '@/lib/format';
-import { EmptyState, Field, PageHeader, Pill, Spinner, UserAvatar } from '@/components/common';
+import { EmptyState, Field, FiadoStatusPill, PageHeader, Spinner, UserAvatar } from '@/components/common';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -20,14 +20,6 @@ function hojeBRT() {
 const diasAte = (d: string) => Math.round((new Date(`${d}T12:00:00`).getTime() - new Date(`${hojeBRT()}T12:00:00`).getTime()) / 86_400_000);
 // Mesma conta do servidor: o desconto é do mês inteiro e só a data do pagamento decide.
 const devidoPrevisto = (total: number, comDesconto: boolean) => (comDesconto ? Math.round((total * (100 - FIADO_DESCONTO_PCT)) / 100) : total);
-
-function StatusPill({ m }: { m: FiadoMembro }) {
-  if (m.pago_em) return m.desconto_aplicado
-    ? <Pill hue="var(--acid)"><Check className="size-3" /> Acertou no prazo</Pill>
-    : <Pill hue="var(--tan)">Pago sem desconto</Pill>;
-  if (m.vencido) return <Pill hue="var(--blood)">Prazo vencido</Pill>;
-  return <Pill hue="var(--amber)">Em aberto</Pill>;
-}
 
 // Uma linha do caderno: data na margem, o que foi consumido no meio, o valor na régua da direita.
 function LinhaFiado({ linha, editing, podeLancar, onEdit, onSave, onCancel, onRemove }: {
@@ -96,7 +88,7 @@ function FichaFiado({ m, resumo, podeLancar, onRemove, onAcerto, onDesfazer }: {
             {resumo.prazo ? ` · corte ${dia(resumo.prazo.dia)}` : ' · sem reunião cadastrada'}
           </div>
         </div>
-        <StatusPill m={m} />
+        <FiadoStatusPill m={m} />
       </div>
 
       <ul className="mt-3">

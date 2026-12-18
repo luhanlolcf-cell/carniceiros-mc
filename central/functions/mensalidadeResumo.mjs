@@ -85,6 +85,8 @@ export function calcularResumo(membros, lancamentos, { ano, mes, hoje = competen
     membros: 0, emDiaMes: 0, pagaram: [], isentos: [], devem: [],
     arrecadadoAnoCents: 0, arrecadadoMesCents: 0, atrasadoCents: 0, aPagarCents: 0, emAbertoCents: 0,
     mesesAtrasados: 0, mesesConsiderados: recorte.meses.length,
+    // O mês pedido já fechou: em aberto nele é atraso, e a imagem do grupo precisa mostrar o mesmo que a legenda conta.
+    mesFechado: ano < anoHoje || mes < mesHoje,
   };
   for (const m of membros) {
     if (m.active === false) continue;
@@ -122,13 +124,14 @@ export function calcularResumo(membros, lancamentos, { ano, mes, hoje = competen
   return resumo;
 }
 
-// Legenda que acompanha a imagem no grupo.
-export function legendaResumo(resumo) {
+// Legenda que acompanha a imagem no grupo. `parcial` é o retrato do mês batido antes dele fechar.
+export function legendaResumo(resumo, { parcial = false } = {}) {
   const mes = MESES[resumo.mes - 1];
   const nome = mes.charAt(0) + mes.slice(1).toLowerCase();
+  const hoje = parcial ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date()) : null;
   return [
     '*Carniceiros MC · mensalidades*',
-    `Resumo de ${nome} de ${resumo.ano}: ${resumo.emDiaMes} de ${resumo.membros} membros em dia.`,
+    `Resumo de ${nome} de ${resumo.ano}${hoje ? ` (parcial, batido em ${hoje})` : ''}: ${resumo.emDiaMes} de ${resumo.membros} membros em dia.`,
     `Arrecadado no ano: ${brl(resumo.arrecadadoAnoCents)} · Em aberto: ${brl(resumo.emAbertoCents)}`,
   ].join('\n');
 }

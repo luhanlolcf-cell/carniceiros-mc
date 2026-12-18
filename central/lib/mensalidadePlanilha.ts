@@ -1,16 +1,15 @@
 import { MENSALIDADE_STATUS_META, competenciaLabel, memberLabel } from '@/lib/format';
-import { MENSALIDADE_PADRAO_CENTS, type Member, type MensalidadeStatus } from '@/types';
+import { MENSALIDADE_PADRAO_CENTS, type Member, type MensalidadeStatus, type ResumoMensalidade as ResumoAnual } from '@/types';
 import type { LinhaMensalidade, ResumoMensalidade } from '@/lib/mensalidadePdf';
+import {
+  ALTURA_CABECALHO, BRASAO, COR, MESES_CURTOS, brlValor, cabecalhoClube, canvasDoClube,
+  carregarBrasaoEFontes, emitidoEm, fimDaArea, inicioDaArea, paraJpeg, pilula, plural, rodapeClube, truncar,
+} from '@/lib/imagemComum';
 
 // Exportações em formato de planilha: imagem JPEG desenhada em canvas e XLSX montado à mão
-// (ZIP armazenado + XML), ambos com o brasão do clube no cabeçalho.
+// (ZIP armazenado + XML), ambos com o brasão do clube no cabeçalho. As medidas e a paleta vêm de `imagemComum`.
 
-const COR = {
-  asfalto: '#14100b', couro: '#221913', filete: '#3b3229', osso: '#f3e9da', tan: '#b49a78',
-  apagado: '#9a8d7c', acido: '#93c255', ambar: '#e0a458', sangue: '#e0554a', aco: '#4aa3e0',
-};
 const STATUS_COR: Record<MensalidadeStatus, string> = { pago: COR.acido, pendente: COR.tan, atrasado: COR.sangue, isento: COR.aco };
-const BRASAO = '/emblem-192.png';
 const COLUNAS = [
   { titulo: 'Membro', largura: 380 },
   { titulo: 'Cargo / função', largura: 220 },
@@ -22,111 +21,51 @@ const COLUNAS = [
 // `baseCents` é o valor do clube em vigor na competência exportada (reajuste não reescreve o passado).
 const valorDe = (m: Member, baseCents: number) => (m.mensalidade_cents && m.mensalidade_cents > 0 ? m.mensalidade_cents : baseCents);
 
-function emitidoEm(): string {
-  const fuso = { timeZone: 'America/Sao_Paulo' as const };
-  const agora = new Date();
-  const dia = new Intl.DateTimeFormat('pt-BR', { ...fuso, day: '2-digit', month: '2-digit', year: 'numeric' }).format(agora);
-  const hora = new Intl.DateTimeFormat('en-GB', { ...fuso, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(agora);
-  return `${dia} às ${hora}`;
-}
-
-function truncar(ctx: CanvasRenderingContext2D, texto: string, maximo: number) {
-  if (ctx.measureText(texto).width <= maximo) return texto;
-  let corte = texto;
-  while (corte.length > 1 && ctx.measureText(`${corte}…`).width > maximo) corte = corte.slice(0, -1);
-  return `${corte.trimEnd()}…`;
-}
-
-function hexComAlfa(hex: string, alfa: number) {
-  return `rgba(${parseInt(hex.slice(1, 3), 16)},${parseInt(hex.slice(3, 5), 16)},${parseInt(hex.slice(5, 7), 16)},${alfa})`;
-}
-
-function brlValor(cents: number) {
-  const [int, dec] = (cents / 100).toFixed(2).split('.');
-  return `R$ ${int.replace(/\B(?=(\d{3})+(?!\d))/g, '.')},${dec}`;
-}
-
 const emAbertoDe = (linhas: LinhaMensalidade[]) => linhas.filter(l => l.status === 'pendente' || l.status === 'atrasado');
 const recebidoDe = (linhas: LinhaMensalidade[], baseCents: number) => linhas.filter(l => l.status === 'pago').reduce((n, l) => n + valorDe(l.member, baseCents), 0);
 
 // ---- Imagem (JPEG) ----
 
-export async function gerarMensalidadeJpeg(resumo: ResumoMensalidade, linhas: LinhaMensalidade[], baseCents = MENSALIDADE_PADRAO_CENTS): Promise<{ blob: Blob; nome: string }> {
-  const [brasao] = await Promise.all([
-    (async () => { const img = new Image(); img.src = BRASAO; await img.decode(); return img; })(),
-    document.fonts.load('400 16px Barlow'), document.fonts.load('600 16px Barlow'),
-    document.fonts.load('700 16px Barlow'), document.fonts.load('400 48px "Bebas Neue"'),
-  ]);
+// `anual` é o resumo do ano (a conta da planilha): com ele a imagem do grupo ganha os valores do ano
+// e a lista de quem deve quantos meses, informações que o quadro do mês sozinho não tem.
+export async function gerarMensalidadeJpeg(resumo: ResumoMensalidade, linhas: LinhaMensalidade[], baseCents = MENSALIDADE_PADRAO_CENTS, anual: ResumoAnual | null = null): Promise<{ blob: Blob; nome: string }> {
+  const brasao = await carregarBrasaoEFontes();
 
-  const LARGURA = 1200, MARGEM = 48, inicio = MARGEM, fim = LARGURA - MARGEM, largura = fim - inicio;
-  const LINHA = 44, CABECALHO = 36;
+  const inicio = inicioDaArea, fim = fimDaArea, largura = fim - inicio;
+  const LINHA = 44, CABECALHO = 36, LINHA_DIVIDA = 40;
   const escala = linhas.length > 50 ? 1.5 : 2;
-  const alturaTotal = 196 + CABECALHO + linhas.length * LINHA + 44 + 70;
+  const deve = anual?.devem ?? [];
+  const blocoAno = anual ? 30 + CABECALHO + Math.max(deve.length, 1) * LINHA_DIVIDA + 26 : 0;
+  const alturaTotal = ALTURA_CABECALHO + CABECALHO + linhas.length * LINHA + 44 + blocoAno + 70;
 
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(LARGURA * escala);
-  canvas.height = Math.round(alturaTotal * escala);
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('canvas');
-  ctx.scale(escala, escala);
-
-  ctx.fillStyle = COR.asfalto;
-  ctx.fillRect(0, 0, LARGURA, alturaTotal);
-
-  const brasaoTam = 96;
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(inicio, 40, brasaoTam, brasaoTam, 10);
-  ctx.clip();
-  ctx.drawImage(brasao, inicio, 40, brasaoTam, brasaoTam);
-  ctx.restore();
-  const textoX = inicio + brasaoTam + 24;
-  const kpiLargura = 190, kpiAltura = 72, kpiInicio = fim - 3 * (kpiLargura + 12);
-  const titulo = 'CARNICEIROS MOTO CLUBE';
-  let tituloTam = 52;
-  ctx.font = `400 ${tituloTam}px "Bebas Neue", "Barlow Condensed", Barlow, sans-serif`;
-  while (tituloTam > 30 && textoX + ctx.measureText(titulo).width > kpiInicio - 24) {
-    tituloTam -= 2;
-    ctx.font = `400 ${tituloTam}px "Bebas Neue", "Barlow Condensed", Barlow, sans-serif`;
-  }
-  ctx.fillStyle = COR.osso;
-  ctx.fillText(titulo, textoX, 92);
-  ctx.fillStyle = COR.ambar;
-  ctx.font = '700 20px Barlow, sans-serif';
-  ctx.fillText(`MENSALIDADES · ${competenciaLabel(resumo.competencia).toUpperCase()}`, textoX, 124);
-  ctx.font = '400 14px Barlow, sans-serif';
-  ctx.fillStyle = COR.apagado;
-  ctx.fillText(`${resumo.emDia} de ${resumo.total} membros em dia · Emitido em ${emitidoEm()}`, textoX, 148);
+  const { canvas, ctx } = canvasDoClube(alturaTotal, escala);
 
   const abertos = emAbertoDe(linhas).length;
-  const kpis = [
-    { rotulo: 'ADIMPLÊNCIA', valor: `${resumo.percentual}%`, cor: resumo.percentual >= 80 ? COR.acido : resumo.percentual >= 50 ? COR.ambar : COR.sangue },
-    { rotulo: 'EM DIA', valor: `${resumo.emDia} de ${resumo.total}`, cor: COR.osso },
-    { rotulo: 'EM ABERTO', valor: `${abertos} ${abertos === 1 ? 'membro' : 'membros'}`, cor: abertos ? COR.ambar : COR.osso },
-  ];
-  kpis.forEach((k, i) => {
-    const x = kpiInicio + i * (kpiLargura + 12);
-    ctx.fillStyle = COR.couro;
-    ctx.fillRect(x, 52, kpiLargura, kpiAltura);
-    ctx.fillStyle = k.cor;
-    ctx.fillRect(x, 52, 3, kpiAltura);
-    ctx.font = '700 11px Barlow, sans-serif';
-    ctx.fillStyle = COR.tan;
-    ctx.fillText(k.rotulo, x + 16, 74);
-    ctx.font = '400 34px "Bebas Neue", sans-serif';
-    ctx.fillStyle = k.cor;
-    ctx.fillText(k.valor, x + 16, 110);
+  const desde = anual?.desdeMes ?? anual?.mes ?? 0;
+  const periodo = anual ? (desde === anual.mes ? MESES_CURTOS[anual.mes - 1] : `${MESES_CURTOS[desde - 1]} A ${MESES_CURTOS[anual.mes - 1]}`) : '';
+  const sublinha = anual
+    ? `${resumo.total} membros ativos · ${resumo.emDia} em dia em ${MESES_CURTOS[anual.mes - 1]} · ${plural(anual.mesesAtrasados, 'mês', 'meses')} em atraso no ano · Emitido em ${emitidoEm()}`
+    : `${resumo.emDia} de ${resumo.total} membros em dia · Emitido em ${emitidoEm()}`;
+  const kpis = anual
+    ? [
+      { rotulo: 'ADIMPLÊNCIA', valor: `${resumo.percentual}%`, cor: resumo.percentual >= 80 ? COR.acido : resumo.percentual >= 50 ? COR.ambar : COR.sangue },
+      { rotulo: 'ARRECADADO NO ANO', valor: brlValor(anual.arrecadadoAnoCents), cor: COR.acido },
+      { rotulo: `EM ABERTO (${periodo})`, valor: brlValor(anual.emAbertoCents), cor: anual.atrasadoCents > 0 ? COR.sangue : anual.emAbertoCents ? COR.ambar : COR.osso },
+    ]
+    : [
+      { rotulo: 'ADIMPLÊNCIA', valor: `${resumo.percentual}%`, cor: resumo.percentual >= 80 ? COR.acido : resumo.percentual >= 50 ? COR.ambar : COR.sangue },
+      { rotulo: 'EM DIA', valor: `${resumo.emDia} de ${resumo.total}`, cor: COR.osso },
+      { rotulo: 'EM ABERTO', valor: `${abertos} ${abertos === 1 ? 'membro' : 'membros'}`, cor: abertos ? COR.ambar : COR.osso },
+    ];
+  cabecalhoClube(ctx, {
+    brasao, titulo: 'CARNICEIROS MOTO CLUBE',
+    linha: `MENSALIDADES · ${competenciaLabel(resumo.competencia).toUpperCase()}`,
+    sublinha, kpis,
   });
-
-  const faixa = ctx.createLinearGradient(inicio, 0, fim, 0);
-  faixa.addColorStop(0, COR.sangue);
-  faixa.addColorStop(1, COR.ambar);
-  ctx.fillStyle = faixa;
-  ctx.fillRect(inicio, 160, largura, 3);
 
   const xDe = (k: number) => inicio + COLUNAS.slice(0, k).reduce((n, c) => n + c.largura, 0);
 
-  let y = 196;
+  let y = ALTURA_CABECALHO;
   ctx.fillStyle = COR.couro;
   ctx.fillRect(inicio, y, largura, CABECALHO);
   ctx.font = '700 12px Barlow, sans-serif';
@@ -151,7 +90,10 @@ export async function gerarMensalidadeJpeg(resumo: ResumoMensalidade, linhas: Li
     }
     ctx.font = '600 17px Barlow, sans-serif';
     ctx.fillStyle = COR.osso;
-    ctx.fillText(truncar(ctx, nome, COLUNAS[0].largura - 32 - (linha.member.active ? 0 : 84)), xDe(0) + 16, base);
+    const fixo = Number(linha.member.mensalidade_cents) > 0;
+    const nomeDesenhado = truncar(ctx, nome, COLUNAS[0].largura - 32 - (linha.member.active ? 0 : 84) - (fixo ? 88 : 0));
+    ctx.fillText(nomeDesenhado, xDe(0) + 16, base);
+    if (fixo) pilula(ctx, xDe(0) + 26 + ctx.measureText(nomeDesenhado).width, base - 17, 'NÔMADE', COR.tan);
     if (!linha.member.active) {
       ctx.font = '700 10px Barlow, sans-serif';
       ctx.fillStyle = COR.tan;
@@ -169,14 +111,7 @@ export async function gerarMensalidadeJpeg(resumo: ResumoMensalidade, linhas: Li
     ctx.textAlign = 'left';
 
     const etiqueta = MENSALIDADE_STATUS_META[linha.status].label.toUpperCase();
-    ctx.font = '700 11px Barlow, sans-serif';
-    const tagW = ctx.measureText(etiqueta).width + 20, tagX = xDe(3) + 16, tagY = base - 18;
-    ctx.fillStyle = hexComAlfa(STATUS_COR[linha.status], 0.16);
-    ctx.beginPath();
-    ctx.roundRect(tagX, tagY, tagW, 22, 6);
-    ctx.fill();
-    ctx.fillStyle = STATUS_COR[linha.status];
-    ctx.fillText(etiqueta, tagX + 10, tagY + 15);
+    pilula(ctx, xDe(3) + 16, base - 18, etiqueta, STATUS_COR[linha.status], 11, 20);
 
     ctx.font = '400 14px Barlow, sans-serif';
     ctx.fillStyle = COR.apagado;
@@ -190,7 +125,7 @@ export async function gerarMensalidadeJpeg(resumo: ResumoMensalidade, linhas: Li
   const emAberto = emAbertoDe(linhas).reduce((n, l) => n + valorDe(l.member, baseCents), 0);
   ctx.font = '700 14px Barlow, sans-serif';
   ctx.fillStyle = COR.tan;
-  ctx.fillText('TOTAIS DO RECORTADO', inicio + 16, y + 27);
+  ctx.fillText(resumo.recorte ? 'TOTAIS DO RECORTADO' : 'TOTAIS DO MÊS', inicio + 16, y + 27);
   ctx.textAlign = 'right';
   ctx.fillStyle = COR.acido;
   ctx.fillText(`Recebido ${brlValor(recebidoDe(linhas, baseCents))}`, xDe(2) + COLUNAS[2].largura - 16, y + 27);
@@ -199,18 +134,67 @@ export async function gerarMensalidadeJpeg(resumo: ResumoMensalidade, linhas: Li
   ctx.textAlign = 'left';
   y += 44;
 
-  ctx.fillStyle = COR.filete;
-  ctx.fillRect(inicio, y, largura, 1);
-  y += 28;
-  ctx.font = '400 12px Barlow, sans-serif';
-  ctx.fillStyle = COR.apagado;
-  ctx.fillText(`Gerado pela Central do Clube em ${emitidoEm()}${resumo.recorte ? ` · Recorte: ${resumo.recorte}` : ''}`, inicio, y);
-  ctx.textAlign = 'right';
-  ctx.fillText(`competência ${resumo.competencia}`, fim, y);
-  ctx.textAlign = 'left';
+  // A conta do ano embaixo do quadro do mês: quem deve, desde quando, quantos meses e quanto no total.
+  if (anual) {
+    y += 30;
+    ctx.fillStyle = COR.couro;
+    ctx.fillRect(inicio, y, largura, CABECALHO);
+    ctx.fillStyle = deve.length ? COR.ambar : COR.acido;
+    ctx.fillRect(inicio, y, 3, CABECALHO);
+    ctx.font = '700 12px Barlow, sans-serif';
+    ctx.fillStyle = COR.tan;
+    ctx.fillText(`QUEM DEVE NO ANO (${plural(deve.length, 'membro', 'membros')})`, inicio + 18, y + 23);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = anual.mesesAtrasados ? COR.sangue : COR.apagado;
+    ctx.fillText(`${plural(anual.mesesAtrasados, 'MÊS', 'MESES')} EM ATRASO · ${brlValor(anual.emAbertoCents)} EM ABERTO`, fim - 18, y + 23);
+    ctx.textAlign = 'left';
+    y += CABECALHO;
 
-  const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(b => (b ? resolve(b) : reject(new Error('jpeg'))), 'image/jpeg', 0.92));
-  return { blob, nome: `mensalidade-${resumo.competencia}.jpg` };
+    if (!deve.length) {
+      ctx.font = '400 15px Barlow, sans-serif';
+      ctx.fillStyle = COR.apagado;
+      ctx.fillText('Nenhum membro em débito no ano.', inicio + 16, y + 26);
+      y += LINHA_DIVIDA;
+    }
+    deve.forEach((d, i) => {
+      if (i % 2 === 0) {
+        ctx.fillStyle = 'rgba(255,255,255,0.03)';
+        ctx.fillRect(inicio, y, largura, LINHA_DIVIDA);
+      }
+      const base = y + LINHA_DIVIDA / 2 + 6;
+      const cor = d.mesesAtrasados > 0 ? COR.sangue : COR.ambar;
+      ctx.fillStyle = cor;
+      ctx.fillRect(inicio + 14, base - 13, 8, 8);
+      ctx.font = '600 16px Barlow, sans-serif';
+      ctx.fillStyle = COR.osso;
+      const nome = truncar(ctx, d.name, xDe(1) - inicio - 78);
+      ctx.fillText(nome, inicio + 36, base);
+      let proximo = inicio + 48 + ctx.measureText(nome).width;
+      if (d.fixo) {
+        const w = pilula(ctx, proximo, base - 15, 'NÔMADE', COR.tan);
+        proximo += w + 12;
+      }
+      ctx.font = '400 14px Barlow, sans-serif';
+      ctx.fillStyle = COR.apagado;
+      const meses = `${plural(d.meses, 'mês', 'meses')} em aberto${d.mesesAtrasados ? ` · ${plural(d.mesesAtrasados, 'atrasado', 'atrasados')}` : ''} · ${brlValor(d.aPagarCents)} a pagar`;
+      ctx.fillText(truncar(ctx, meses, xDe(3) - proximo - 40), proximo, base);
+      ctx.font = '600 14px Barlow, sans-serif';
+      ctx.fillStyle = COR.tan;
+      ctx.fillText(d.ate > d.de ? `${MESES_CURTOS[d.de - 1]}–${MESES_CURTOS[d.ate - 1]}` : MESES_CURTOS[d.ate - 1], xDe(3) + 16, base);
+      ctx.textAlign = 'right';
+      ctx.font = '700 17px Barlow, sans-serif';
+      ctx.fillStyle = cor;
+      ctx.fillText(brlValor(d.totalCents), fim - 16, base);
+      ctx.textAlign = 'left';
+      ctx.fillStyle = COR.filete;
+      ctx.fillRect(inicio, y + LINHA_DIVIDA - 1, largura, 1);
+      y += LINHA_DIVIDA;
+    });
+    y += 26;
+  }
+
+  rodapeClube(ctx, y, `Gerado pela Central do Clube em ${emitidoEm()}${resumo.recorte ? ` · Recorte: ${resumo.recorte}` : ''}`, `competência ${resumo.competencia}`);
+  return paraJpeg(canvas, `mensalidade-${resumo.competencia}.jpg`);
 }
 
 // ---- Planilha (XLSX) ----

@@ -37,7 +37,10 @@ export function createMemoryRuntime() {
   function seed(owner) {
     const now = new Date();
     const day = (offset, h = 19, m = 0) => { const d = new Date(now); d.setDate(d.getDate() + offset); d.setHours(h, m, 0, 0); return d.toISOString(); };
-    const dateStr = offset => { const d = new Date(now); d.setDate(d.getDate() + offset); return d.toISOString().slice(0, 10); };
+    // Data no calendário de Brasília: o servidor compara essas strings com diaBRT() do corte, que cai às 20h
+    // (=23h UTC). Usar a fatia UTC deslocaria a data para o dia seguinte depois das 21h de Brasília.
+    const brtDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
+    const dateStr = offset => { const d = new Date(now); d.setDate(d.getDate() + offset); return brtDate.format(d); };
     const roster = [
       ['ARTUR', null, 'DIRETORIA', 'PRESIDENTE', 'FULL PATCH', null],
       ['BIFF', null, 'GERAL', null, 'FULL PATCH', null],
@@ -278,7 +281,7 @@ export function createMemoryRuntime() {
     },
   };
 
-  return { db, storage, ai, email, state, tables, reset, BackendError: LocalError,
+  return { db, storage, ai, email, state, tables, objects, reset, BackendError: LocalError,
     requireUser(ctx) { if (!ctx.user) throw new LocalError('login_required', 401); return ctx.user; },
     async transfer(request) {
       const url = new URL(request.url), signed = signatures.get(url.searchParams.get('token'));
@@ -310,8 +313,16 @@ export async function startLocalBackend(application, { port = 0 } = {}) {
       let response;
       if (url.pathname === '/__local/' && incoming.method === 'GET') response = new Response(controls, { headers: { 'content-type': 'text/html; charset=utf-8' } });
       else if (url.pathname === '/__local/control' && incoming.method === 'POST') {
-        const { action } = await request.json();
+        const corpo = await request.json();
+        const { action } = corpo;
         if (action === 'reset' || action === 'empty') runtime.reset(action === 'empty');
+        // Só para teste local: o envio bem-sucedido é o que arma o automático, e aqui o WhatsApp está desligado.
+        else if (action === 'semar' && typeof corpo.lock_key === 'string' && corpo.record) {
+          const linhas = runtime.tables.ai_coordination;
+          const existente = linhas.find(r => r.lock_key === corpo.lock_key);
+          if (existente) Object.assign(existente, { record: corpo.record, fence: Number(existente.fence) + 1 });
+          else linhas.push({ lock_key: corpo.lock_key, record: corpo.record, lease_owner: null, lease_expires: '0', fence: 1 });
+        }
         else if (['user-a', 'user-b', 'guest'].includes(action)) runtime.state.user = action === 'guest' ? null : action === 'user-a' ? 'local-a' : 'local-b';
         else if (action === 'fail-list') runtime.state.failList = true;
         else if (action === 'conflict') runtime.state.conflict = true;

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, Pencil, Trash2, UserRound } from 'lucide-react';
+import { Camera, Pencil, Smartphone, Trash2, UserRound } from 'lucide-react';
 import { compressImage, message, requestBackend, signedPath, uploadToSigned } from '@/api';
 import { useClub } from '@/store';
 import { Button } from '@/components/ui/button';
@@ -9,7 +9,7 @@ import { Field, Spinner, UserAvatar, photoSrc } from '@/components/common';
 
 const LEVEL_LABEL: Record<string, string> = { admin: 'Administrador', membro: 'Membro' };
 
-export function ProfileDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (v: boolean) => void }) {
+export function ProfileDialog({ open, onOpenChange, onInstalar }: { open: boolean; onOpenChange: (v: boolean) => void; onInstalar?: () => void }) {
   const { me, updateMe, refreshMe, reloadMembers } = useClub();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -113,6 +113,12 @@ export function ProfileDialog({ open, onOpenChange }: { open: boolean; onOpenCha
             Nível de acesso: <span className="font-semibold text-bone">{LEVEL_LABEL[me?.level ?? 'membro'] ?? me?.level ?? '—'}</span>.
             {me?.level !== 'admin' && ' Para mudar permissões ou vincular a um membro, fale com o administrador.'}
           </p>
+          {onInstalar && (
+            <button type="button" onClick={onInstalar}
+              className="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm font-semibold text-muted-foreground transition-colors hover:border-amber/50 hover:text-amber">
+              <Smartphone className="size-4" /> Instalar no celular
+            </button>
+          )}
           {error && <p className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-bone">{error}</p>}
           <DialogFooter>
             <Button type="button" variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>Fechar</Button>

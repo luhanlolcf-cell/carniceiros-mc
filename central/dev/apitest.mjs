@@ -56,6 +56,11 @@ const state1 = await req('GET', '/api/auth/state');
 ok(state1.data.bootstrap === false, 'state bootstrap=false', state1);
 const me = await req('GET', '/api/me', undefined, admin);
 ok(me.status === 200 && me.data.level === 'admin' && me.data.email === BOB.email, 'admin session /api/me', me);
+// Backend novo sem dados (auto-hospedado): a própria rota de seed do app popula o clube antes das asserções.
+if (process.env.SEED_VIA_API === '1') {
+  const seeded = await req('POST', '/api/seed', undefined, admin);
+  ok(seeded.status < 300, 'seed via /api/seed', seeded);
+}
 const sum0 = await req('GET', '/api/summary', undefined, admin);
 ok(sum0.status === 200 && sum0.data.activeMembers === 18, 'summary sees club data (owner mapping)', sum0.data);
 
@@ -465,7 +470,7 @@ const forbiddenAta = await req('POST', '/api/whatsapp/ata', { meeting_id: uuid()
 ok(forbiddenAta.status === 403 && forbiddenAta.data.error === 'forbidden', 'member cannot send ata to the group', forbiddenAta);
 
 sec('agenda message + phone normalization (unit)');
-const { agendaListMessage, eventSummary, meetingWhenLine, normalizePhone, presenceAlertMessage, rsvpAlertMessage, sendAgendaShortList } = await import('../functions/whatsapp.mjs');
+const { agendaListMessage, agenda2027Group, agendaJanelaLegenda, eventSummary, meetingWhenLine, normalizePhone, presenceAlertMessage, rsvpAlertMessage, sendAgendaJanelaTexto } = await import('../functions/whatsapp.mjs');
 const msg = agendaListMessage([{ id: 'e1', title: 'Festa', kind: 'Festa', event_date: '2026-12-28', start_time: '21:00', location: 'Sede' }], { e1: ['ARTUR', 'BOB'] });
 ok(msg.includes('Confirmados (2)') && msg.includes('• ARTUR') && msg.includes('• BOB'), 'agenda lists confirmed names in a column', msg);
 ok(msg.includes('🎉') && msg.includes('28/12/2026  ·  21:00  ·  Sede'), 'agenda message keeps one emoji per event', msg);
@@ -526,22 +531,31 @@ async function capturingFetch(sent, okResponse = true) {
     return { ok: true, status: 200, json: async () => ({}) };
   };
 }
-const shortEmpty = await withDeno({}, s => sendAgendaShortList(shortEvents, {}, 3));
-ok(shortEmpty.result.enviados === 0 && shortEmpty.result.falhou === false && shortEmpty.sent.length === 0, 'AGENDA 2027 sem secret não tenta enviar e não falha o botão', shortEmpty);
-const shortNoKey = await withDeno({ WHATSAPP_AGENDA2027_JID: 'grupo-teste@g.us' }, s => sendAgendaShortList(shortEvents, {}, 3));
-ok(shortNoKey.result.enviados === 0 && shortNoKey.result.falhou === true, 'AGENDA 2027 sem EVO_API_KEY marca falha sem lançar', shortNoKey);
+const shortEmpty = await withDeno({}, async () => { try { await sendAgendaJanelaTexto(shortEvents, {}); return 'enviou'; } catch (e) { return e.message; } });
+ok(shortEmpty.result === 'whatsapp_not_configured', 'plano B do AGENDA 2027 sem secret avisa que não está configurado', shortEmpty);
+const shortNoKey = await withDeno({ WHATSAPP_AGENDA2027_JID: 'grupo-teste@g.us' }, async () => { try { await sendAgendaJanelaTexto(shortEvents, {}); return 'enviou'; } catch (e) { return e.message; } });
+ok(shortNoKey.result === 'whatsapp_not_configured', 'plano B sem EVO_API_KEY falha em vez de silenciar', shortNoKey);
+const grupoLido = await withDeno({ WHATSAPP_AGENDA2027_JID: 'grupo-teste@g.us' }, () => agenda2027Group());
+ok(grupoLido.result === 'grupo-teste@g.us', 'o JID do AGENDA 2027 vem do secret, nunca do código', grupoLido);
 const shortOk = await withDeno({ EVO_API_KEY: 'test-key', WHATSAPP_AGENDA2027_JID: 'grupo-teste@g.us' }, async (sent) => {
   await capturingFetch(sent);
-  return sendAgendaShortList(shortEvents, {}, 3);
+  return sendAgendaJanelaTexto(shortEvents, { s0: ['ARTUR', 'BOB'] });
 });
-ok(shortOk.result.enviados === 3 && shortOk.sent.length === 1 && shortOk.sent[0].body.number === 'grupo-teste@g.us', 'AGENDA 2027 recebe exatamente os 3 próximos no JID do secret', shortOk);
+ok(shortOk.result === 4 && shortOk.sent.length === 1 && shortOk.sent[0].body.number === 'grupo-teste@g.us', 'plano B manda exatamente os 4 próximos no JID do secret', shortOk);
 const shortBody = shortOk.sent[0].body.text;
-ok(shortBody.includes('Evento 1') && shortBody.includes('Evento 3') && !shortBody.includes('Evento 4') && shortBody.includes('Agenda Carniceiros MC'), 'recorte curto mantém o formato da lista da agenda', shortBody);
+ok(shortBody.includes('Evento 1') && shortBody.includes('Evento 4') && !shortBody.includes('Evento 5') && shortBody.includes('Agenda Carniceiros MC'), 'plano B mantém o formato da lista da agenda', shortBody);
 const shortFive = await withDeno({ EVO_API_KEY: 'test-key', WHATSAPP_AGENDA2027_JID: 'g@g.us' }, async (sent) => {
   await capturingFetch(sent, false);
-  return sendAgendaShortList(shortEvents.slice(0, 2), {}, 3);
+  try { await sendAgendaJanelaTexto(shortEvents.slice(0, 2), {}); return 'enviou'; } catch (e) { return e.message; }
 });
-ok(shortFive.result.enviados === 0 && shortFive.result.falhou === true, 'AGENDA 2027 com a Evolution fora do ar só reporta falha', shortFive);
+ok(shortFive.result === 'whatsapp_send_failed', 'plano B com a Evolution fora do ar propaga a falha para a trava', shortFive);
+// No AGENDA 2027 a imagem é o recado: a legenda é só o rótulo, sem título de evento e sem lista repetida.
+const legenda = agendaJanelaLegenda(shortEvents.slice(0, 4));
+ok(legenda === '*PRÓXIMOS 4 EVENTOS* -\nMENSAGEM AUTOMÁTICA: CENTRAL CARNICEIROS MC', 'legenda é só o rótulo pedido', legenda);
+ok(!legenda.includes('Evento 1') && !legenda.includes('confirmad'), 'legenda não repete o que a imagem já mostra', legenda);
+const legendaUnica = agendaJanelaLegenda([shortEvents[0]]);
+ok(legendaUnica.startsWith('*PRÓXIMO EVENTO* -') && legendaUnica.split('\n').length === 2, 'legenda de um compromisso só vai para o singular', legendaUnica);
+ok([legenda, legendaUnica].every(m => m.split('\n').filter(l => l.trim()).every(l => (l.match(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu) || []).length === 0)), 'legenda vai limpa, sem emoji', legenda);
 
 sec('agenda add permission: leadership cargo (conselho/diretoria)');
 const leadMemberId = uuid();
@@ -739,7 +753,7 @@ await req('DELETE', '/api/members/' + flyMemberId, undefined, admin);
 
 sec('agenda email: member email field + notify on new event');
 const emails = async () => (await (await fetch(BASE + '/__local/emails')).json()).emails;
-const ctl = action => fetch(BASE + '/__local/control', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action }) });
+const ctl = (action, dados) => fetch(BASE + '/__local/control', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, ...dados }) });
 await ctl('clear-emails');
 const emAId = uuid(), emBId = uuid(), emOffId = uuid(), emNoneId = uuid();
 const emBad = await req('POST', '/api/members', { id: emAId, name: 'Email A', patch: 'FULL PATCH', email: 'nao-e-email' }, admin);
@@ -956,7 +970,7 @@ const longNote = await req('PUT', '/api/mensalidade', { member_id: plainMemberId
 ok(longNote.status === 400, 'oversized note 400', longNote);
 
 sec('resumo do ano: conta da planilha, imagem PNG, envio ao grupo e valor por membro');
-const { calcularResumo, brl: brlServidor, renderResumoPng } = await import('../functions/mensalidadeResumo.mjs');
+const { calcularResumo, brl: brlServidor, renderResumoPng, legendaResumo } = await import('../functions/mensalidadeResumo.mjs');
 const mm = [{ id: 'a', name: 'ALFA', active: true }, { id: 'b', name: 'BRAVO', active: true, mensalidade_cents: 5000 }, { id: 'c', name: 'CHARLIE', active: false }, { id: 'd', name: 'DELTA', active: true }];
 const ll = [];
 for (let n = 1; n <= 11; n++) ll.push({ member_id: 'a', competencia: `2026-${String(n).padStart(2, '0')}`, status: 'pago' });
@@ -970,6 +984,9 @@ ok(calc.devem.length === 3 && calc.devem[0].name === 'DELTA' && calc.devem[0].me
 ok(brlServidor(129000) === 'R$ 1.290,00' && brlServidor(50) === 'R$ 0,50', 'valor em reais no formato do clube', brlServidor(129000));
 const calcNov = calcularResumo(mm, ll, { ano: 2026, mes: 11, hoje: '2026-12-01' });
 ok(calcNov.emDiaMes === 1 && calcNov.pagaram.length === 1 && calcNov.aPagarCents === 0 && calcNov.atrasadoCents === 124000, 'resumo do mês que fechou conta tudo como atraso', calcNov);
+const legendaNormal = legendaResumo(calcNov), legendaParcial = legendaResumo(calcNov, { parcial: true });
+ok(legendaNormal.startsWith('*Carniceiros MC · mensalidades*') && legendaNormal.includes('Resumo de Novembro de 2026: 1 de 3 membros em dia.') && !legendaNormal.includes('parcial'), 'legenda do resumo final não se anuncia parcial', legendaNormal);
+ok(legendaParcial.includes('Resumo de Novembro de 2026 (parcial, batido em') && legendaParcial.includes('1 de 3 membros em dia.'), 'retrato da reunião marca que o mês ainda está aberto', legendaParcial);
 const calcFuturo = calcularResumo(mm, ll, { ano: 2026, mes: 12, hoje: '2026-06-15' });
 ok(calcFuturo.mesesConsiderados === 6 && calcFuturo.emAbertoCents === 54000 && calcFuturo.aPagarCents === 9000 && calcFuturo.atrasadoCents === 45000 && calcFuturo.devem.length === 1, 'meses que ainda não chegaram não entram na dívida', calcFuturo);
 const llIsento = Array.from({ length: 12 }, (_, i) => ({ member_id: 'x', competencia: `2026-${String(i + 1).padStart(2, '0')}`, status: 'isento' }));
@@ -1012,6 +1029,51 @@ const marcaAposFalha = await req('GET', `/api/mensalidade/resumo?ano=${anoResumo
 ok(marcaAposFalha.data.enviado === null, 'failed send does not count as sent', marcaAposFalha.data.enviado);
 const enviarDeNovo = await req('POST', '/api/mensalidade/resumo/enviar', { competencia: mesTeste }, teseJar);
 ok(enviarDeNovo.status === 409 && enviarDeNovo.data.error === 'resumo_enviando', 'second try right after a failure is held back', enviarDeNovo);
+
+// A imagem do grupo vem do app: JPEG cru no corpo (JSON tem teto de 16 KB), competência na query.
+const reqImagem = async (rota, bytes, tipo = 'image/jpeg', jarra = teseJar) => {
+  const r = await fetch(`${API}/api/mensalidade/resumo/enviar${rota}`, {
+    method: 'POST', headers: { 'content-type': tipo, ...(jarra ? { cookie: jarra.header() } : {}) }, body: bytes,
+  });
+  return { status: r.status, data: await r.json().catch(() => null) };
+};
+const mesImagem = '2026-10';
+const urlImagem = `?competencia=${mesImagem}`;
+const imgAnon = await reqImagem(urlImagem, JPEG, 'image/jpeg', null);
+ok(imgAnon.status === 401, 'anonymous cannot upload the resumo image', imgAnon);
+const imgPlain = await reqImagem(urlImagem, JPEG, 'image/jpeg', plainJar);
+ok(imgPlain.status === 403, 'plain member cannot upload the resumo image', imgPlain);
+const imgSemCompetencia = await reqImagem('', JPEG);
+ok(imgSemCompetencia.status === 400, 'image send without competencia in the query 400', imgSemCompetencia);
+const imgFalsa = await reqImagem(urlImagem, new TextEncoder().encode('isto não é uma imagem'));
+ok(imgFalsa.status === 422 && imgFalsa.data.error === 'invalid_upload', 'bytes that are not an image are rejected', imgFalsa);
+const imgGrande = await reqImagem(urlImagem, new Uint8Array(2.5 * 1024 * 1024));
+ok(imgGrande.status === 422 && imgGrande.data.error === 'invalid_upload', 'oversized image body is rejected', imgGrande);
+const imgOk = await reqImagem(urlImagem, JPEG);
+ok(imgOk.status === 502 && ['whatsapp_not_configured', 'whatsapp_unavailable'].includes(imgOk.data?.error), 'valid JPEG passes validation and fails on the missing WhatsApp key', imgOk);
+const marcaImg = await req('GET', '/api/mensalidade/resumo?ano=2026&mes=10', undefined, admin);
+const { competenciaHoje: hojeServidor } = await import('../functions/mensalidadeResumo.mjs');
+ok(marcaImg.status === 200 && marcaImg.data.enviado === null && marcaImg.data.mesFechado === (mesImagem < hojeServidor()), 'failed image send does not count as sent and the month is flagged closed', { enviado: marcaImg.data?.enviado, mesFechado: marcaImg.data?.mesFechado });
+const imgRepetida = await reqImagem(urlImagem, JPEG);
+ok(imgRepetida.status === 409 && imgRepetida.data.error === 'resumo_enviando', 'the one-send fence also holds for image uploads', imgRepetida);
+
+// O envio automático (dia 1 e retrato da reunião) usa a MESMA rota do botão, marcado pelo motivo.
+// Motivo fora da lista não vale: a chave de envio é montada a partir dele.
+const imgMotivoForjado = await reqImagem(`${urlImagem}&motivo=${encodeURIComponent('auto:x')}`, JPEG);
+ok(imgMotivoForjado.status === 400 && imgMotivoForjado.data.error === 'invalid_input', 'forged send motivo is rejected', imgMotivoForjado);
+const imgMotivoObjeto = await reqImagem(`${urlImagem}&motivo=constructor`, JPEG);
+ok(imgMotivoObjeto.status === 400 && imgMotivoObjeto.data.error === 'invalid_input', 'motivo that names an object property is rejected', imgMotivoObjeto);
+const imgMotivoPlain = await reqImagem(`${urlImagem}&motivo=reuniao`, JPEG, 'image/jpeg', plainJar);
+ok(imgMotivoPlain.status === 403, 'plain member cannot send the resumo with a motivo', imgMotivoPlain);
+const imgAuto = await reqImagem(`${urlImagem}&motivo=auto`, JPEG);
+ok(imgAuto.status === 409 && imgAuto.data.error === 'resumo_enviando', 'the day-1 send shares the button fence for the month', imgAuto);
+const urlRetrato = `${urlImagem}&motivo=reuniao`;
+const imgRetrato = await reqImagem(urlRetrato, JPEG);
+ok(imgRetrato.status === 502 && ['whatsapp_not_configured', 'whatsapp_unavailable'].includes(imgRetrato.data?.error), 'the meeting retrato has its own fence and reaches WhatsApp', imgRetrato);
+const imgRetratoDeNovo = await reqImagem(urlRetrato, JPEG);
+ok(imgRetratoDeNovo.status === 409 && imgRetratoDeNovo.data.error === 'resumo_enviando', 'retrato fence does not eat the day-1 resumo', imgRetratoDeNovo);
+const meTarefa = await req('GET', '/api/me', undefined, teseJar);
+ok(meTarefa.status === 200 && meTarefa.data.resumo_pendente === null, 'without the automatic planilha armed, /api/me hands no image task', meTarefa.data.resumo_pendente);
 
 sec('relatório do ano em planilha: por membro e por mês, XLSX, envio e automático na reunião');
 const { calcularRelatorio, renderRelatorioXlsx, nomeRelatorio } = await import('../functions/mensalidadeRelatorio.mjs');
@@ -1062,6 +1124,7 @@ const fimRel = await req('POST', `/api/meetings/${reuniaoRel}/end`, undefined, a
 const esperadoFim = mesTeste === (await import('../functions/mensalidadeResumo.mjs')).competenciaHoje() ? 'enviando' : 'falhou';
 ok(fimRel.status === 200 && fimRel.data.status === 'encerrada' && fimRel.data.relatorio === esperadoFim, 'ending a meeting tries the planilha and keeps the meeting closed', fimRel.data);
 const competenciaDoFim = (await import('../functions/mensalidadeResumo.mjs')).competenciaHoje();
+ok(fimRel.data.retrato === null, 'o retrato da reunião espera o primeiro envio manual que arma o automático', fimRel.data.retrato);
 const relAposReuniao = await req('GET', `/api/mensalidade/relatorio?ano=${competenciaDoFim.slice(0, 4)}&mes=${Number(competenciaDoFim.slice(5))}`, undefined, admin);
 ok(relAposReuniao.data.enviado === null, 'the failed automatic send leaves nothing marked as sent', relAposReuniao.data);
 const autoOff = await req('PUT', '/api/mensalidade/relatorio/automatico', { ativo: false }, admin);
@@ -1111,6 +1174,33 @@ ok(fimAtr3.status === 200 && fimAtr3.data.atrasados === null, 'desligada a chave
 await req('DELETE', `/api/meetings/${reuniaoAtr}`, undefined, admin);
 await req('DELETE', `/api/meetings/${reuniaoAtr2}`, undefined, admin);
 await req('DELETE', `/api/meetings/${reuniaoAtr3}`, undefined, admin);
+
+sec('a imagem do grupo no automático: quem mexe na planilha desenha, o PNG do servidor é a reserva');
+const mesPassado = deslocaAtr(hojeAtr(), -1);
+// No console local todo clube vive sob o dono 'local-a' (mesmo dono das fixtures), e é essa id que monta a chave.
+const chaveAuto = 'mensalidade_resumo:local-a:auto';
+// As seções anteriores já tentaram mandar 2026-11 (e falharam por falta de chave): limpa a marca para ver o começo do mês.
+await (await ctl('semar', { lock_key: `mensalidade_resumo:local-a:${mesPassado}`, record: {} })).json();
+// O primeiro envio manual bem-sucedido é o que arma o automático; como o WhatsApp local está desligado, a marca é semeada.
+await (await ctl('semar', { lock_key: chaveAuto, record: { armado_em: new Date().toISOString(), competencia: mesPassado } })).json();
+const meArmado = await req('GET', '/api/me', undefined, admin);
+ok(meArmado.status === 200 && meArmado.data.resumo_pendente === mesPassado, 'o resumo do dia 1 vira tarefa do app para quem edita a planilha', meArmado.data.resumo_pendente);
+const meTarefaRepetida = await req('GET', '/api/me', undefined, admin);
+ok(meTarefaRepetida.data.resumo_pendente === mesPassado, 'a tarefa segue oferecida enquanto ninguém entrega', meTarefaRepetida.data.resumo_pendente);
+const meOutro = await req('GET', '/api/me', undefined, plainJar);
+ok(meOutro.status === 200 && meOutro.data.resumo_pendente === null, 'quem não edita a planilha não recebe a tarefa', meOutro.data.resumo_pendente);
+// Tarefa abandonada (app fechado no meio): depois de 10 minutos o servidor assume com o próprio PNG.
+await (await ctl('semar', { lock_key: `mensalidade_resumo:local-a:${mesPassado}`, record: { competencia: mesPassado, pedido_app_em: '2020-01-01T00:00:00.000Z' } })).json();
+const meVencida = await req('GET', '/api/me', undefined, admin);
+ok(meVencida.data.resumo_pendente === null, 'a tarefa vencida sai da lista do app e o servidor tenta o PNG', meVencida.data.resumo_pendente);
+const reuniaoRetrato = uuid();
+await req('POST', '/api/meetings', { id: reuniaoRetrato, title: 'Reunião do retrato', kind: 'Ordinária', location: 'Sede', scheduled_at: `${mesPassado}-05T20:00:00.000Z` }, admin);
+await req('POST', `/api/meetings/${reuniaoRetrato}/start`, undefined, admin);
+const fimRetrato = await req('POST', `/api/meetings/${reuniaoRetrato}/end`, undefined, admin);
+ok(fimRetrato.status === 200 && fimRetrato.data.status === 'encerrada' && fimRetrato.data.retrato === 'pelo_app' && fimRetrato.data.retrato_competencia === mesPassado, 'o retrato do fim da reunião também é entregue ao app', fimRetrato.data);
+const resumoAposRetrato = await req('GET', `/api/mensalidade/resumo?ano=${mesPassado.slice(0, 4)}&mes=${Number(mesPassado.slice(5))}`, undefined, admin);
+ok(resumoAposRetrato.status === 200 && resumoAposRetrato.data.enviado === null, 'a tarefa do app não marca o mês como enviado', resumoAposRetrato.data.enviado);
+await req('DELETE', `/api/meetings/${reuniaoRetrato}`, undefined, admin);
 
 const valorPlain = await req('PUT', '/api/mensalidade/valor', { member_id: plainMemberId, mensalidade_cents: 5000 }, plainJar);
 ok(valorPlain.status === 403, 'plain member cannot set the value', valorPlain);
@@ -1938,6 +2028,160 @@ for (const m of cadernoFechamento.data.membros || []) {
 const sobraNeo = fichaDe(await req('GET', '/api/fiado', undefined, admin), 'NEGO');
 ok(!sobraNeo || sobraNeo.total_cents === 0, 'caderno do mês volta a limpo', sobraNeo && sobraNeo.total_cents);
 await req('DELETE', '/api/users/' + barUserId, undefined, admin);
+
+sec('agenda em imagem para o grupo AGENDA 2027');
+// A janela é a lista que o app desenha: os próximos compromissos com quem confirmou. O envio é sempre
+// disparado por tarefa marcada no /api/me, e a trava é chaveada pela data do primeiro item mostrado.
+// As sessões dos testes anteriores já caíram, então aqui nasce uma diretoria e um membro só para a janela.
+const fmtSP = d => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+const amanhaSP = fmtSP(new Date(Date.now() + 86_400_000));
+const agDirMemberId = uuid();
+await req('POST', '/api/members', { id: agDirMemberId, name: 'Teste Janela', cargo: 'DIRETORIA', patch: 'FULL PATCH' }, admin);
+const agDirUserId = uuid();
+const agDirCriado = await req('POST', '/api/users', { id: agDirUserId, name: 'Teste Janela', member_id: agDirMemberId }, admin);
+const agDirJar = jar();
+const agDirAceite = await req('POST', '/api/auth/accept-invite', { token: agDirCriado.data.invite_token, email: 'janela@carniceiros.mc', password: 'SenhaJanela123' }, agDirJar);
+ok(agDirAceite.status === 200, 'diretoria da janela entra na central', agDirAceite.status);
+const agComumMemberId = uuid();
+await req('POST', '/api/members', { id: agComumMemberId, name: 'Teste Janela Comum', patch: 'PROSPECT' }, admin);
+const agComumUserId = uuid();
+const agComumCriado = await req('POST', '/api/users', { id: agComumUserId, name: 'Teste Janela Comum', member_id: agComumMemberId }, admin);
+const agComumJar = jar();
+const agComumAceite = await req('POST', '/api/auth/accept-invite', { token: agComumCriado.data.invite_token, email: 'janelacomum@carniceiros.mc', password: 'SenhaComum123' }, agComumJar);
+ok(agComumAceite.status === 200, 'membro comum da janela entra na central', agComumAceite.status);
+const evJanela = uuid();
+const criaJanela = await req('POST', '/api/events', {
+  id: evJanela, title: 'Encontro da janela', kind: 'Festa', event_date: amanhaSP, start_time: '20:00', end_time: '23:00',
+  location: 'Galpão da janela', fixado: true, meetup_time: '18:30', meetup_location: 'Posto da beira',
+}, admin);
+ok(criaJanela.status === 201, 'calendário da janela ganha um compromisso fixado', criaJanela.status);
+const janelaMembro = await req('GET', '/api/whatsapp/agenda', undefined, agComumJar);
+ok(janelaMembro.status === 403, 'membro comum não consulta a janela do AGENDA 2027', janelaMembro.status);
+const janelaLead = await req('GET', '/api/whatsapp/agenda', undefined, agDirJar);
+ok(janelaLead.status === 200 && Array.isArray(janelaLead.data.eventos), 'diretoria consulta a janela da agenda', janelaLead.status);
+const janelaAdmin = await req('GET', '/api/whatsapp/agenda', undefined, admin);
+const datasJanela = (janelaAdmin.data.eventos || []).map(e => e.event_date);
+ok(janelaAdmin.status === 200 && janelaAdmin.data.limite === 4 && datasJanela.length > 0 && datasJanela.length <= 4, 'janela devolve no máximo os 4 próximos', { limite: janelaAdmin.data?.limite, n: datasJanela.length });
+ok(datasJanela[0] === amanhaSP, 'a janela começa pelo compromisso mais próximo', datasJanela);
+ok(datasJanela.every((d, i) => d >= fmtSP(new Date()) && (i === 0 || datasJanela[i - 1] <= d)), 'a janela só tem datas futuras, em ordem', datasJanela);
+ok(janelaAdmin.data.desde === datasJanela[0] && janelaAdmin.data.ate === datasJanela[datasJanela.length - 1], 'a janela declara o período coberto', { desde: janelaAdmin.data?.desde, ate: janelaAdmin.data?.ate });
+const itemJanela = (janelaAdmin.data.eventos || []).find(e => e.id === evJanela);
+ok(itemJanela?.fixado === true && itemJanela?.meetup_location === 'Posto da beira' && itemJanela?.meetup_time === '18:30', 'o item traz o que a imagem desenha: selo FIXADOS e o encontro', itemJanela);
+ok(typeof janelaAdmin.data.confirmados === 'object' && Object.values(janelaAdmin.data.confirmados).every(Array.isArray), 'o mapa de confirmados traz listas de nomes', janelaAdmin.data.confirmados);
+const reqImgAgenda = async (rota, bytes, tipo = 'image/jpeg', jarra = admin) => {
+  const r = await fetch(`${API}/api/whatsapp/agenda/imagem${rota}`, {
+    method: 'POST', headers: { 'content-type': tipo, ...(jarra ? { cookie: jarra.header() } : {}) }, body: bytes,
+  });
+  return { status: r.status, data: await r.json().catch(() => null) };
+};
+const agAnon = await reqImgAgenda('?motivo=botao', JPEG, 'image/jpeg', null);
+ok(agAnon.status === 401, 'anônimo não sobe imagem da agenda', agAnon.status);
+const agMembro = await reqImgAgenda('?motivo=botao', JPEG, 'image/jpeg', agComumJar);
+ok(agMembro.status === 403, 'membro comum não sobe imagem da agenda', agMembro.status);
+const agMotivo = await reqImgAgenda('?motivo=qualquer', JPEG);
+ok(agMotivo.status === 400 && agMotivo.data.error === 'invalid_input', 'motivo fora da lista é rejeitado', agMotivo);
+const agLixo = await reqImgAgenda('?motivo=botao', new TextEncoder().encode('isto não é uma imagem'));
+ok(agLixo.status === 422 && agLixo.data.error === 'invalid_upload', 'corpo que não é imagem é rejeitado', agLixo);
+const agGrande = await reqImgAgenda('?motivo=botao', new Uint8Array(2.5 * 1024 * 1024));
+ok(agGrande.status === 422 && agGrande.data.error === 'invalid_upload', 'imagem acima de 2 MB é rejeitada', agGrande);
+const agAutoSemTarefa = await reqImgAgenda('?motivo=auto', JPEG);
+ok(agAutoSemTarefa.status === 409 && agAutoSemTarefa.data.error === 'agenda_sem_tarefa', 'auto sem tarefa marcada não reescreve a janela', agAutoSemTarefa);
+const agBotao = await reqImgAgenda('?motivo=botao', JPEG);
+ok(agBotao.status === 502 && ['whatsapp_not_configured', 'whatsapp_unavailable'].includes(agBotao.data?.error), 'JPEG válido passa na validação e morre na falta do WhatsApp', agBotao);
+// O automático é opt-in: só existe depois de um envio manual bem-sucedido, que aqui é simulado pela marca.
+const meDesligado = await req('GET', '/api/me', undefined, admin);
+ok(meDesligado.status === 200 && meDesligado.data.agenda_pendente === null, 'com a janela desligada, /api/me não entrega tarefa de imagem', meDesligado.data.agenda_pendente);
+await ctl('semar', { lock_key: 'agenda_imagem:local-a:auto', record: { armado_em: new Date().toISOString(), desde: datasJanela[0] } });
+await ctl('semar', { lock_key: `agenda_imagem:local-a:janela:${datasJanela[0]}`, record: {} });
+const meComJanela = await req('GET', '/api/me', undefined, admin);
+ok(meComJanela.status === 200 && meComJanela.data.agenda_pendente === datasJanela[0], 'com a janela ligada, /api/me pede a imagem ao app', meComJanela.data.agenda_pendente);
+const agAuto = await reqImgAgenda('?motivo=auto', JPEG);
+ok(agAuto.status === 502 && ['whatsapp_not_configured', 'whatsapp_unavailable'].includes(agAuto.data?.error), 'auto com tarefa marcada chega até o WhatsApp', agAuto);
+const meDepoisDaFalha = await req('GET', '/api/me', undefined, admin);
+ok(meDepoisDaFalha.data.agenda_pendente === null, 'falha recente segura a janela e não alaga o grupo', meDepoisDaFalha.data.agenda_pendente);
+const meMembro = await req('GET', '/api/me', undefined, agComumJar);
+ok(meMembro.status === 200 && meMembro.data.agenda_pendente === null, 'membro comum nunca recebe a tarefa da janela', meMembro.data.agenda_pendente);
+const janelaDir = await req('GET', '/api/whatsapp/agenda', undefined, agDirJar);
+ok(janelaDir.data.desde === janelaAdmin.data.desde && janelaDir.data.ate === janelaAdmin.data.ate, 'a janela é a mesma para quem aperta o botão', { dir: janelaDir.data.desde, admin: janelaAdmin.data.desde });
+await req('DELETE', '/api/events/' + evJanela, undefined, admin);
+await req('DELETE', '/api/users/' + agDirUserId, undefined, admin);
+await req('DELETE', '/api/members/' + agDirMemberId, undefined, admin);
+await req('DELETE', '/api/users/' + agComumUserId, undefined, admin);
+await req('DELETE', '/api/members/' + agComumMemberId, undefined, admin);
+
+sec('painel: mensalidade própria no /api/me e ranking de presença');
+await fetch(BASE + '/__local/control', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'reset-limiter' }) });
+const anonRank = await req('GET', '/api/ranking');
+ok(anonRank.status === 401, 'anônimo não lê o ranking de presença', anonRank.status);
+
+const painelMemberId = uuid();
+await req('POST', '/api/members', { id: painelMemberId, name: 'Teste Painel Cheio', cargo: 'GERAL', funcao: null, patch: 'FULL PATCH' }, admin);
+const painelUserId = uuid();
+const painelUser = await req('POST', '/api/users', { id: painelUserId, name: 'Teste Painel Cheio', member_id: painelMemberId }, admin);
+const painelJar = jar();
+const painelAceite = await req('POST', '/api/auth/accept-invite', { token: painelUser.data.invite_token, email: 'painelcheio@carniceiros.mc', password: 'SenhaPainel123' }, painelJar);
+ok(painelAceite.status === 200, 'integrante do painel entra na central', painelAceite.status);
+
+const mePainel = await req('GET', '/api/me', undefined, painelJar);
+const mm0 = mePainel.data.minha_mensalidade;
+ok(mm0 && mm0.status === 'pendente' && mm0.valor_cents > 0 && mm0.lancada_em === null, '/api/me entrega a mensalidade do mês do integrante', mm0);
+const meAdminSemVinculo = await req('GET', '/api/me', undefined, admin);
+ok(meAdminSemVinculo.status === 200 && (meAdminSemVinculo.data.member_id ? meAdminSemVinculo.data.minha_mensalidade !== null : meAdminSemVinculo.data.minha_mensalidade === null), 'mensalidade própria só existe para quem tem cadastro', { membro: meAdminSemVinculo.data.member_id, mm: meAdminSemVinculo.data.minha_mensalidade });
+
+const paga = await req('PUT', '/api/mensalidade', { member_id: painelMemberId, competencia: mm0.competencia, status: 'pago' }, admin);
+ok([200, 201].includes(paga.status) && paga.data.status === 'pago', 'tesouraria baixa a mensalidade do integrante', paga);
+const mePago = await req('GET', '/api/me', undefined, painelJar);
+ok(mePago.data.minha_mensalidade.status === 'pago' && mePago.data.minha_mensalidade.lancada_em && mePago.data.minha_mensalidade.competencia === mm0.competencia, 'o painel vê a mensalidade quitada do mês', mePago.data.minha_mensalidade);
+const valorProprio = await req('PUT', '/api/mensalidade/valor', { member_id: painelMemberId, mensalidade_cents: 4500 }, admin);
+ok(valorProprio.status === 200 && valorProprio.data.mensalidade_cents === 4500, 'valor próprio do cadastro é gravado', valorProprio.data);
+const meProprio = await req('GET', '/api/me', undefined, painelJar);
+ok(meProprio.data.minha_mensalidade.valor_cents === 4500, 'o painel mostra o valor do cadastro em vez do padrão do clube', meProprio.data.minha_mensalidade?.valor_cents);
+await req('PUT', '/api/mensalidade/valor', { member_id: painelMemberId, mensalidade_cents: null }, admin);
+await req('PUT', '/api/mensalidade', { member_id: painelMemberId, competencia: mm0.competencia, status: 'pendente' }, admin);
+
+const rank0 = await req('GET', '/api/ranking', undefined, painelJar);
+const linha0 = rank0.data.itens.find(i => i.member_id === painelMemberId);
+ok(rank0.status === 200 && Array.isArray(rank0.data.itens) && rank0.data.itens.length > 0, 'qualquer integrante do clube lê o ranking', rank0.status);
+ok(linha0 && linha0.total === 0 && linha0.reunioes === 0 && linha0.eventos === 0, 'quem nunca foi chamado aparece com zero', linha0);
+ok(rank0.data.eu && rank0.data.eu.member_id === painelMemberId && rank0.data.eu.posicao === rank0.data.itens.findIndex(i => i.member_id === painelMemberId) + 1, 'o próprio integrante volta com a posição na fila', rank0.data.eu);
+ok(rank0.data.itens.every((i, n) => n === 0 || rank0.data.itens[n - 1].total >= i.total), 'o ranking vem do mais presente para o menos presente', rank0.data.itens.map(i => i.total));
+
+const painelMeetId = uuid();
+await req('POST', '/api/meetings', { id: painelMeetId, title: 'Reunião do painel', kind: 'Ordinária', location: 'Sede', scheduled_at: new Date(Date.now() - 7 * 86400_000).toISOString() }, admin);
+const painelFaltosoId = uuid();
+await req('POST', '/api/members', { id: painelFaltosoId, name: 'Teste Painel Justificado', cargo: 'GERAL', funcao: null, patch: 'PROSPECT' }, admin);
+const chamadoPainel = await req('POST', `/api/meetings/${painelMeetId}/attendance`, { member_id: painelMemberId, status: 'presente' }, admin);
+const chamadoJust = await req('POST', `/api/meetings/${painelMeetId}/attendance`, { member_id: painelFaltosoId, status: 'justificado' }, admin);
+ok(chamadoPainel.status === 201 && chamadoJust.status === 201, 'chamada da reunião registrada para a conferência', { presente: chamadoPainel.status, justificado: chamadoJust.status });
+const painelEvId = uuid();
+await req('POST', '/api/events', { id: painelEvId, title: 'Rolê conferido do painel', kind: 'Passeio', ...clubWall(-3 * 86400_000) }, admin);
+const conferPainel = await req('POST', `/api/events/${painelEvId}/rsvp/conferir`, { member_id: painelMemberId, presenca_real: 'foi' }, admin);
+ok(conferPainel.status === 201, 'presença do evento conferida na chamada', conferPainel.status);
+
+const rank1 = await req('GET', '/api/ranking', undefined, painelJar);
+const linha1 = rank1.data.itens.find(i => i.member_id === painelMemberId);
+ok(linha1.reunioes === 1 && linha1.eventos === 1 && linha1.total === 2, 'reunião com chamada e evento conferido somam no mesmo número', linha1);
+ok(rank1.data.base.reunioes >= 1 && rank1.data.base.eventos >= 1, 'a base informa quantos compromissos foram conferidos', rank1.data.base);
+const linhaJust = rank1.data.itens.find(i => i.member_id === painelFaltosoId);
+ok(linhaJust && linhaJust.total === 0, 'quem só justificou a falta não pontua', linhaJust);
+
+const painelZeroId = uuid();
+await req('POST', '/api/members', { id: painelZeroId, name: 'Teste Painel Só Aviso', cargo: 'GERAL', funcao: null, patch: 'PROSPECT' }, admin);
+const putZero = await req('PUT', `/api/events/${painelEvId}/rsvp`, { member_id: painelZeroId, status: 'confirmado' }, admin);
+ok(putZero.status === 200, 'liderança confirma alguém no evento passado', putZero.status);
+const rank2 = await req('GET', '/api/ranking', undefined, painelJar);
+const linhaZero = rank2.data.itens.find(i => i.member_id === painelZeroId);
+ok(linhaZero && linhaZero.total === 0, 'aviso de agenda sem conferência não vira presença', linhaZero);
+await req('PATCH', '/api/members/' + painelZeroId, { active: false }, admin);
+const rank3 = await req('GET', '/api/ranking', undefined, painelJar);
+ok(!rank3.data.itens.some(i => i.member_id === painelZeroId), 'integrante desligado sai do ranking', rank3.data.itens.length);
+
+await req('DELETE', '/api/events/' + painelEvId, undefined, admin);
+await req('DELETE', '/api/meetings/' + painelMeetId, undefined, admin);
+await req('DELETE', '/api/users/' + painelUserId, undefined, admin);
+await req('DELETE', '/api/members/' + painelMemberId, undefined, admin);
+await req('DELETE', '/api/members/' + painelZeroId, undefined, admin);
+await req('DELETE', '/api/members/' + painelFaltosoId, undefined, admin);
 
 console.log('\n=========================');
 console.log('PASS: ' + pass + '  FAIL: ' + fail);

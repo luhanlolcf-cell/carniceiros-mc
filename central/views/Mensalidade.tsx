@@ -6,6 +6,7 @@ import { useClub } from '@/store';
 import { MENSALIDADE_DESDE, MENSALIDADE_PADRAO_CENTS, MENSALIDADE_STATUS, type Member, type MensalidadeStatus, type MensalidadeValor, type MensalidadeValores, type ResumoDevendo, type ResumoMensalidade } from '@/types';
 import { MENSALIDADE_STATUS_META, brl, cargoHue, competenciaLabel, currentCompetencia, memberLabel, parseBRL, shiftCompetencia, valorVigenteCents } from '@/lib/format';
 import { baixarBlob, compartilharPdf, gerarMensalidadePdf } from '@/lib/mensalidadePdf';
+import { imagemDoGrupo, linhasDoGrupo } from '@/lib/imagemGrupo';
 import { gerarMensalidadeJpeg, gerarMensalidadeXlsx } from '@/lib/mensalidadePlanilha';
 import { EmptyState, PageHeader, Pill, UserAvatar, photoSrc } from '@/components/common';
 import { Button } from '@/components/ui/button';
@@ -134,7 +135,7 @@ function ValoresDoClube({ competencia, historico, padraoCents, carregando, editi
 function ResumoAnual({ competencia, envios, onEnviado }: { competencia: string; envios: number; onEnviado: () => void }) {
   const { canEdit, canMensalidade, members, mensalidades } = useClub();
   const [resumo, setResumo] = useState<ResumoMensalidade | null>(null);
-  const [imagem, setImagem] = useState<string | null>(null);
+  const [imagem, setImagem] = useState<{ url: string; blob: Blob; nome: string } | null>(null);
   const [ampliado, setAmpliado] = useState(false);
   const [enviando, setEnviando] = useState(false);
   const [confirmar, setConfirmar] = useState(false);
@@ -200,24 +201,41 @@ function ResumoAnual({ competencia, envios, onEnviado }: { competencia: string; 
     finally { setSalvandoAtraso(false); }
   };
 
+  // A imagem do grupo é o padrão do relatório (brasão, KPIs, tabela), desenhada aqui no navegador — o mesmo
+  // arquivo que o app manda sozinho no dia 1 e no fim da reunião ordinária.
   useEffect(() => {
     let ativo = true;
     let url: string | null = null;
     setResumo(null);
     setConfirmar(false);
-    requestBackend(`/api/mensalidade/resumo?ano=${ano}&mes=${mesNumero}`)
-      .then((r: ResumoMensalidade) => { if (ativo) setResumo(r); })
-      .catch(() => { if (ativo) setResumo(null); });
-    fetchBlob(backendUrl(`/api/mensalidade/resumo.png?ano=${ano}&mes=${mesNumero}`))
-      .then(blob => { url = URL.createObjectURL(blob); if (ativo) setImagem(url); })
-      .catch(() => { if (ativo) setImagem(null); });
+    setImagem(null);
+    void (async () => {
+      let dados: ResumoMensalidade;
+      try {
+        dados = await requestBackend(`/api/mensalidade/resumo?ano=${ano}&mes=${mesNumero}`);
+      } catch { return; }
+      if (!ativo) return;
+      setResumo(dados);
+      try {
+        const arquivo = await imagemDoGrupo(dados, linhasDoGrupo(dados, members, mensalidades));
+        if (!ativo) return;
+        url = URL.createObjectURL(arquivo.blob);
+        setImagem({ url, blob: arquivo.blob, nome: arquivo.nome });
+      } catch { /* sem canvas e sem PNG: a tela segue com os números, só a pré-visualização fica vazia */ }
+    })();
     return () => { ativo = false; if (url) URL.revokeObjectURL(url); };
   }, [ano, mesNumero, members, mensalidades, envios]);
 
   const enviar = async (reenviar: boolean) => {
     setEnviando(true);
     try {
-      await requestBackend('/api/mensalidade/resumo/enviar', jsonInit('POST', { competencia, confirmar: reenviar }));
+      // O arquivo mostrado na tela é o que sobe: a imagem do grupo e a pré-visualização são a mesma coisa.
+      const consulta = new URLSearchParams({ competencia });
+      if (reenviar) consulta.set('confirmar', '1');
+      const init: RequestInit = imagem
+        ? { method: 'POST', headers: { 'content-type': imagem.blob.type || 'image/jpeg' }, body: imagem.blob }
+        : jsonInit('POST', { competencia, confirmar: reenviar });
+      await requestBackend(`/api/mensalidade/resumo/enviar?${consulta}`, { ...init, signal: AbortSignal.timeout(60_000) });
       toast.success(reenviar ? `Resumo de ${competenciaLabel(competencia)} reenviado ao grupo Contas.` : `Resumo de ${competenciaLabel(competencia)} enviado ao grupo Contas.`);
       onEnviado();
     } catch (e) {
@@ -229,7 +247,7 @@ function ResumoAnual({ competencia, envios, onEnviado }: { competencia: string; 
   const baixar = () => {
     if (!imagem) return;
     const a = document.createElement('a');
-    a.href = imagem; a.download = `mensalidades-${competencia}.png`;
+    a.href = imagem.url; a.download = imagem.nome;
     a.click();
   };
 
@@ -309,7 +327,7 @@ function ResumoAnual({ competencia, envios, onEnviado }: { competencia: string; 
         </div>
         <div className="overflow-x-auto rounded-md border border-border bg-[#16120d]">
           {imagem
-            ? <img src={imagem} alt={`Resumo das mensalidades de ${competenciaLabel(competencia)}`} className={cn('block', ampliado ? 'w-max min-w-full' : 'w-full')} />
+            ? <img src={imagem.url} alt={`Resumo das mensalidades de ${competenciaLabel(competencia)}`} className={cn('block', ampliado ? 'w-max min-w-full' : 'w-full')} />
             : <div className="flex h-24 items-center justify-center text-xs text-muted-foreground">Gerando a imagem…</div>}
         </div>
       </div>

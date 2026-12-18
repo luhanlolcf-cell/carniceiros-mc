@@ -27,6 +27,19 @@
   --site-space: 1;
   --site-type: 1;
   --site-motion: 1;
+  --mix: #000;
+  --atmo-1: rgba(216, 54, 42, 0.20);
+  --atmo-2: rgba(224, 164, 88, 0.14);
+  --atmo-3: rgba(74, 163, 224, 0.08);
+  --grao: 0.05;
+  --brasa-1: rgba(216, 54, 42, 0.7);
+  --brasa-2: rgba(224, 164, 88, 0.35);
+  --faixa: rgba(240, 72, 58, 0.12);
+  --pulse: 216, 54, 42;
+  --scroll-trilho: #1c150f;
+  --scroll-fim: #7a2a1c;
+  --odo-borda: #3f3021;
+  --odo-fundo: linear-gradient(#2c2219 0%, #1a130d 48%, #0b0806 52%, #150f0a 100%);
 
   --blood: #d8362a;
   --blood-bright: #f0483a;
@@ -52,7 +65,7 @@
 
   --background: var(--site-bg);
   --foreground: var(--site-fg);
-  --card: color-mix(in srgb, var(--site-surface) 80%, #000);
+  --card: color-mix(in srgb, var(--site-surface) 80%, var(--mix));
   --card-foreground: var(--site-fg);
   --popover: color-mix(in srgb, var(--site-surface) 99%, var(--site-fg) 1%);
   --popover-foreground: var(--site-fg);
@@ -77,7 +90,7 @@
   --chart-7: #3fb8a0;
   --chart-8: #9b6dd6;
   --radius: var(--site-radius);
-  --sidebar: color-mix(in srgb, var(--site-surface) 47%, #000);
+  --sidebar: color-mix(in srgb, var(--site-surface) 47%, var(--mix));
   --sidebar-foreground: var(--site-fg);
   --sidebar-primary: var(--site-accent);
   --sidebar-primary-foreground: var(--site-on-accent);
@@ -86,6 +99,159 @@
   --sidebar-border: #2a1f15;
   --sidebar-ring: #e0a458;
 }
+
+/* ===== Temas à escolha do integrante (data-tema no <html>, gravado por aparelho) ===== */
+/* Papel de clube: fundo claro de ata oficial, tinta escura, cantos vivos e fonte com serifa. */
+html[data-tema="papel"] {
+  color-scheme: light;
+  --site-bg: #f2ecdf;
+  --site-fg: #26190e;
+  --site-accent: #9c2b1c;
+  --site-on-accent: #fff6ee;
+  --site-surface: #fbf7ee;
+  --site-muted: #6d5940;
+  --site-border: #d9cdb6;
+  --site-radius: 8px;
+  --mix: #fff;
+  --font-display: "Zilla Slab", "Barlow Condensed", "Barlow", system-ui, sans-serif;
+  --blood: #a02c1c;
+  --blood-bright: #8a2315;
+  --amber: #96660f;
+  --amber-bright: #7c540b;
+  --steel: #2b6ca3;
+  --acid: #4c7a2d;
+  --rust: #8a4a1f;
+  --magenta: #b0447f;
+  --teal: #2b7f6f;
+  --violet: #6d4ba8;
+  --bone: #26190e;
+  --tan: #6d5940;
+  --asphalt: #f2ecdf;
+  --leather: #fbf7ee;
+  --success: #3f7d2c;
+  --warning: #96660f;
+  --danger: #b3271c;
+  --info: #2b6ca3;
+  --ring: #96660f;
+  --sidebar: #e9e1cf;
+  --sidebar-accent: #e2d8c2;
+  --sidebar-border: #d9cdb6;
+  --sidebar-ring: #96660f;
+  --atmo-1: rgba(156, 43, 28, 0.10);
+  --atmo-2: rgba(150, 102, 15, 0.10);
+  --atmo-3: rgba(43, 108, 163, 0.06);
+  --grao: 0.035;
+  --brasa-1: rgba(160, 44, 28, 0.55);
+  --brasa-2: rgba(150, 102, 15, 0.30);
+  --faixa: rgba(160, 44, 28, 0.10);
+  --pulse: 160, 44, 28;
+  --scroll-trilho: #e6dcc6;
+  --scroll-fim: #b98d5e;
+  --odo-borda: #cbbd9f;
+  --odo-fundo: linear-gradient(#fffdf6 0%, #f4eddc 48%, #e8dfc8 52%, #f7f1e2 100%);
+}
+html[data-tema="papel"] .panel { background: var(--site-surface); box-shadow: 0 1px 0 rgba(38, 25, 14, 0.05), 0 14px 30px -22px rgba(38, 25, 14, 0.45); }
+
+/* Noite de cromo: azul-marinho profundo, ciano de farol, cantos arredondados e brilho frio. */
+html[data-tema="noite"] {
+  --site-bg: #0a1120;
+  --site-fg: #e7eefb;
+  --site-accent: #38bdf8;
+  --site-on-accent: #04121f;
+  --site-surface: #101a2e;
+  --site-muted: #8fa3c0;
+  --site-border: #223049;
+  --site-radius: 18px;
+  --mix: #000;
+  --font-display: "Oswald", "Barlow Condensed", "Barlow", system-ui, sans-serif;
+  --blood: #38bdf8;
+  --blood-bright: #67d3ff;
+  --amber: #6ea8fe;
+  --amber-bright: #8ec2ff;
+  --steel: #38bdf8;
+  --acid: #34d399;
+  --rust: #c084fc;
+  --magenta: #e879f9;
+  --teal: #2dd4bf;
+  --violet: #a78bfa;
+  --bone: #e7eefb;
+  --tan: #8fa3c0;
+  --asphalt: #0a1120;
+  --leather: #101a2e;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --info: #38bdf8;
+  --ring: #38bdf8;
+  --sidebar: #0d1526;
+  --sidebar-accent: #14203a;
+  --sidebar-border: #1d2b45;
+  --sidebar-ring: #38bdf8;
+  --atmo-1: rgba(56, 189, 248, 0.16);
+  --atmo-2: rgba(167, 139, 250, 0.14);
+  --atmo-3: rgba(45, 212, 191, 0.08);
+  --grao: 0.04;
+  --brasa-1: rgba(56, 189, 248, 0.65);
+  --brasa-2: rgba(167, 139, 250, 0.35);
+  --faixa: rgba(56, 189, 248, 0.12);
+  --pulse: 56, 189, 248;
+  --scroll-trilho: #0b1322;
+  --scroll-fim: #1d4ed8;
+  --odo-borda: #24344f;
+  --odo-fundo: linear-gradient(#16233c 0%, #0d1729 48%, #060b16 52%, #101c31 100%);
+}
+html[data-tema="noite"] .panel { box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.10), 0 20px 44px -26px rgba(56, 189, 248, 0.35); }
+
+/* Aço escovado: grafite industrial, laranja de sinalização, cantos retos e fonte pesada. */
+html[data-tema="aco"] {
+  --site-bg: #15171a;
+  --site-fg: #edf1f4;
+  --site-accent: #ff7a1a;
+  --site-on-accent: #1a0d02;
+  --site-surface: #1e2227;
+  --site-muted: #9aa5ad;
+  --site-border: #2d3339;
+  --site-radius: 2px;
+  --mix: #000;
+  --font-display: "Anton", "Barlow Condensed", "Barlow", system-ui, sans-serif;
+  --blood: #ff7a1a;
+  --blood-bright: #ff944d;
+  --amber: #ffb020;
+  --amber-bright: #ffc857;
+  --steel: #6fb3d8;
+  --acid: #8fbf3f;
+  --rust: #d2691e;
+  --magenta: #d65db1;
+  --teal: #3fb8a0;
+  --violet: #9b6dd6;
+  --bone: #edf1f4;
+  --tan: #9aa5ad;
+  --asphalt: #15171a;
+  --leather: #1e2227;
+  --success: #7fbf3f;
+  --warning: #ffb020;
+  --danger: #e5484d;
+  --info: #6fb3d8;
+  --ring: #ffb020;
+  --sidebar: #101215;
+  --sidebar-accent: #191d22;
+  --sidebar-border: #262b31;
+  --sidebar-ring: #ffb020;
+  --atmo-1: rgba(255, 122, 26, 0.10);
+  --atmo-2: rgba(111, 179, 216, 0.08);
+  --atmo-3: rgba(255, 176, 32, 0.06);
+  --grao: 0.06;
+  --brasa-1: rgba(255, 122, 26, 0.60);
+  --brasa-2: rgba(255, 176, 32, 0.30);
+  --faixa: rgba(255, 122, 26, 0.10);
+  --pulse: 255, 122, 26;
+  --scroll-trilho: #101215;
+  --scroll-fim: #7a3a10;
+  --odo-borda: #343a41;
+  --odo-fundo: linear-gradient(#262b31 0%, #191d22 48%, #0c0e11 52%, #171b20 100%);
+}
+html[data-tema="aco"] .panel { background: var(--site-surface); }
+html[data-tema="aco"] .font-display { letter-spacing: 0.045em; }
 
 @theme inline {
   --color-background: var(--background);
@@ -183,10 +349,10 @@ body::before {
   inset: 0;
   z-index: -2;
   background:
-    radial-gradient(1100px 620px at 12% -8%, rgba(216, 54, 42, 0.20), transparent 60%),
-    radial-gradient(900px 560px at 108% 8%, rgba(224, 164, 88, 0.14), transparent 58%),
-    radial-gradient(1000px 700px at 50% 118%, rgba(74, 163, 224, 0.08), transparent 60%),
-    linear-gradient(180deg, color-mix(in srgb, var(--site-bg) 98%, var(--site-fg) 2%) 0%, var(--site-bg) 45%, color-mix(in srgb, var(--site-bg) 80%, #000) 100%);
+    radial-gradient(1100px 620px at 12% -8%, var(--atmo-1), transparent 60%),
+    radial-gradient(900px 560px at 108% 8%, var(--atmo-2), transparent 58%),
+    radial-gradient(1000px 700px at 50% 118%, var(--atmo-3), transparent 60%),
+    linear-gradient(180deg, color-mix(in srgb, var(--site-bg) 98%, var(--site-fg) 2%) 0%, var(--site-bg) 45%, color-mix(in srgb, var(--site-bg) 80%, var(--mix)) 100%);
 }
 body::after {
   content: "";
@@ -194,7 +360,7 @@ body::after {
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  opacity: 0.05;
+  opacity: var(--grao);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
@@ -203,14 +369,14 @@ body::after {
 /* Barra de rolagem na linguagem do clube */
 * {
   scrollbar-width: thin;
-  scrollbar-color: #6e3a26 #1c150f;
+  scrollbar-color: var(--scroll-fim) var(--scroll-trilho);
 }
 *::-webkit-scrollbar { width: 10px; height: 10px; }
-*::-webkit-scrollbar-track { background: #1c150f; }
+*::-webkit-scrollbar-track { background: var(--scroll-trilho); }
 *::-webkit-scrollbar-thumb {
-  background: linear-gradient(180deg, var(--blood), #7a2a1c);
+  background: linear-gradient(180deg, var(--blood), var(--scroll-fim));
   border-radius: 999px;
-  border: 2px solid #1c150f;
+  border: 2px solid var(--scroll-trilho);
 }
 *::-webkit-scrollbar-thumb:hover { background: linear-gradient(180deg, var(--amber), var(--rust)); }
 
@@ -227,7 +393,7 @@ body::after {
   inset: 0;
   border-radius: inherit;
   padding: 1px;
-  background: linear-gradient(135deg, rgba(216, 54, 42, 0.7), rgba(224, 164, 88, 0.35) 45%, transparent 75%);
+  background: linear-gradient(135deg, var(--brasa-1), var(--brasa-2) 45%, transparent 75%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
@@ -248,7 +414,7 @@ body::after {
 .grid > * { min-width: 0; }
 
 @keyframes fade-up { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-@keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(216, 54, 42, 0.55); } 70% { box-shadow: 0 0 0 9px rgba(216, 54, 42, 0); } }
+@keyframes live-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgb(var(--pulse) / 0.55); } 70% { box-shadow: 0 0 0 9px rgb(var(--pulse) / 0); } }
 @keyframes ember-drift { 0% { transform: translateY(0) scale(1); opacity: .5; } 50% { transform: translateY(-14px) scale(1.06); opacity: .85; } 100% { transform: translateY(0) scale(1); opacity: .5; } }
 @keyframes spin-slow { to { transform: rotate(360deg); } }
 
@@ -263,7 +429,7 @@ body::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(100deg, transparent 30%, rgba(240, 72, 58, 0.12) 50%, transparent 70%);
+  background: linear-gradient(100deg, transparent 30%, var(--faixa) 50%, transparent 70%);
   transform: translateX(-100%);
   animation: faixa-viva calc(2.8s * var(--site-motion)) linear infinite;
   pointer-events: none;
@@ -274,9 +440,9 @@ body::after {
   overflow: hidden;
   width: 1.625rem;
   height: 2.5rem;
-  border: 1px solid #3f3021;
+  border: 1px solid var(--odo-borda);
   border-radius: 6px;
-  background: linear-gradient(#2c2219 0%, #1a130d 48%, #0b0806 52%, #150f0a 100%);
+  background: var(--odo-fundo);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07), inset 0 -10px 12px rgba(0, 0, 0, 0.45);
 }
 .odo-janela::after {

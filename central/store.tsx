@@ -1,10 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
 import { RequestError, backendUrl, compressImage, fetchBlob, jsonInit, message, requestBackend, signedPath, uploadToSigned } from '@/api';
+import { competenciaLabel } from '@/lib/format';
+import { enviarImagemGrupo } from '@/lib/imagemGrupo';
+import { enviarImagemAgenda } from '@/lib/imagemAgenda';
 import { pdfParaFoto } from '@/lib/pdfFoto';
 import { clearDeviceToken, isNativeApp, restoreDeviceToken, saveDeviceToken } from '@/lib/device';
 import { applyAppUpdate as applyBundle, checkAppUpdate, confirmBoot, downloadAppUpdate, type AppUpdate } from '@/lib/appUpdate';
-import { CONTAS_SLUG, FIADO_DESCONTO_PCT, type Attendance, type ClubEvent, type Conta, type ContaLeitura, type ContaNota, type ContaNotaInput, type ContaStatus, type EstoqueItem, type EventRsvp, type FiadoAcertoInput, type FiadoLancamentoInput, type FiadoLancamentoPatch, type FiadoResumo, type Member, type Meeting, type MeetingDetail, type Mensalidade, type MensalidadeStatus, type PresencaReal, type SessionUser, type Summary } from '@/types';
+import { CONTAS_SLUG, FIADO_DESCONTO_PCT, type Attendance, type ClubEvent, type Conta, type ContaLeitura, type ContaNota, type ContaNotaInput, type ContaStatus, type EstoqueItem, type EventRsvp, type FiadoAcertoInput, type FiadoLancamentoInput, type FiadoLancamentoPatch, type FiadoResumo, type Member, type Meeting, type MeetingDetail, type Mensalidade, type MensalidadeStatus, type PresencaReal, type RankingClube, type SessionUser, type Summary } from '@/types';
 
 type AuthState = 'loading' | 'ready' | 'guest' | 'error';
 type ContaInput = { categoria: string; competencia: string; status: ContaStatus; valor_cents?: number | null; vencimento?: string | null; observacao?: string | null };
@@ -64,6 +67,9 @@ type ClubValue = {
   setAcerto: (input: FiadoAcertoInput) => Promise<void>;
   desfazerAcerto: (member_id: string, competencia: string) => Promise<void>;
   summary: Summary | null;
+  // Presença contada por integrante (chamada da reunião + conferência do evento).
+  ranking: RankingClube | null;
+  reloadRanking: () => Promise<void>;
   loading: boolean;
   error: string | null;
   reload: () => Promise<void>;
@@ -78,7 +84,7 @@ type ClubValue = {
   confirmMeetingPresence: (meetingId: string) => Promise<Attendance>;
   cancelMeetingPresence: (meetingId: string, justificativa: string) => Promise<Attendance>;
   setMemberRsvp: (eventId: string, memberId: string, status: 'confirmado' | 'ausente' | 'remover') => Promise<void>;
-  reloadMensalidades: () => Promise<void>;
+  reloadMensalidades: () => Promise<Mensalidade[]>;
   setMensalidade: (memberId: string, competencia: string, status: MensalidadeStatus, observacao?: string | null) => Promise<void>;
   createMember: (data: Omit<Member, 'id' | 'created_at'>) => Promise<Member>;
   updateMember: (id: string, patch: Partial<Member>) => Promise<void>;
@@ -131,6 +137,7 @@ export function ClubProvider({ children }: { children: ReactNode }) {
   const [notas, setNotas] = useState<ContaNota[]>([]);
   const [estoque, setEstoque] = useState<EstoqueItem[]>([]);
   const [fiado, setFiado] = useState<FiadoResumo | null>(null);
+  const [ranking, setRanking] = useState<RankingClube | null>(null);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -165,8 +172,17 @@ export function ClubProvider({ children }: { children: ReactNode }) {
     try { setSummary(await requestBackend('/api/summary')); } catch { /* resumo é secundário */ }
   }, []);
 
+  // Ranking de presença do painel: o app reê a cada entrada na tela, senão a chamada da liderança demoraria a aparecer.
+  const reloadRanking = useCallback(async () => {
+    try { setRanking(await requestBackend('/api/ranking') as RankingClube); } catch { /* ninguém fica sem o painel por causa do ranking */ }
+  }, []);
+
   const reloadMensalidades = useCallback(async () => {
-    try { setMensalidades(await requestBackend('/api/mensalidade')); } catch { /* o quadro do mês é secundário fora da tela */ }
+    try {
+      const linhas = await requestBackend('/api/mensalidade');
+      setMensalidades(linhas);
+      return linhas as Mensalidade[];
+    } catch { return [] as Mensalidade[]; /* o quadro do mês é secundário fora da tela */ }
   }, []);
 
   // Contas do clube: só quem tem o guard chama as rotas. Chamar e engolir 403 encheria o log de segurança com falsas negações.
@@ -191,21 +207,39 @@ export function ClubProvider({ children }: { children: ReactNode }) {
     try {
       const identity = await requestBackend('/api/me');
       if (guard !== epoch.current) return;
+      // O servidor só entrega a tarefa para quem mexe na planilha: aqui é onde a imagem do grupo é desenhada.
+      const resumoPendente = (identity.resumo_pendente ?? null) as string | null;
+      const agendaPendente = (identity.agenda_pendente ?? null) as string | null;
       canContasRef.current = (identity as SessionUser).can_contas === true;
       setMe(identity as SessionUser); setAuthState('ready');
       void runAppUpdate();
       // Presença própria na agenda: fora do caminho crítico da entrada.
       void reloadAttendance();
-      const [m, mt, ev, rs] = await Promise.all([
+      // A janela do AGENDA 2027 não espera o livro-razão: o servidor já marcou a tarefa, o app desenha e manda.
+      if (agendaPendente) {
+        void enviarImagemAgenda('auto').then(saiu => {
+          if (saiu === 'enviado') toast.success('Agenda do grupo AGENDA 2027 atualizada com os próximos compromissos.');
+          else if (saiu === 'falhou') toast.error('A agenda automática do grupo AGENDA 2027 não saiu. Envie pelo botão da Agenda.');
+        });
+      }
+      const [m, mt, ev, rs, rk] = await Promise.all([
         requestBackend('/api/members'),
         requestBackend('/api/meetings'),
         requestBackend('/api/events'),
         requestBackend('/api/rsvp'),
+        requestBackend('/api/ranking').catch(() => null),
       ]);
       if (guard !== epoch.current) return;
-      setMembers(m); setMeetings(mt); setEvents(ev); setRsvps(rs);
+      setMembers(m); setMeetings(mt); setEvents(ev); setRsvps(rs); setRanking(rk as RankingClube | null);
       // Livro-razão fora do caminho crítico: falha nele não barra a entrada no app.
-      await reloadMensalidades();
+      const livro = await reloadMensalidades();
+      if (resumoPendente && guard === epoch.current) {
+        const competencia = resumoPendente;
+        void enviarImagemGrupo(competencia, 'auto', m as Member[], livro).then(saiu => {
+          if (saiu === 'enviado') toast.success(`Resumo de ${competenciaLabel(competencia)} enviado ao grupo Contas.`);
+          else if (saiu === 'falhou') toast.error(`O resumo automático de ${competenciaLabel(competencia)} não saiu. Envie pelo botão em Mensalidades.`);
+        });
+      }
       await reloadContas();
       await reloadEstoque();
       await reloadSummary();
@@ -397,9 +431,19 @@ export function ClubProvider({ children }: { children: ReactNode }) {
       if (marcados) void reloadMensalidades();
       const atraso = marcados ? ` ${marcados} ${marcados === 1 ? 'mês fechou' : 'meses fecharam'} sem pagamento e ficaram como atrasado no quadro.` : '';
       const ata = { enviada: ' A ata foi enviada ao grupo CARNICEIROS MC.', falhou: ' A ata não chegou ao grupo CARNICEIROS MC, mas a reunião ficou encerrada.' }[row.ata as string] ?? '';
-      toast.success((aviso ?? 'Reunião encerrada.') + ata + atraso);
+      // Retrato = o resumo do mês ao fechar a ordinária. `pelo_app` é a tarefa que o servidor passou para cá.
+      const retrato = row.retrato === 'pelo_app' ? String(row.retrato_competencia ?? '') : '';
+      const avisoRetrato = { enviado: ' O retrato do mês foi enviado ao grupo Contas.', ja_enviado: ' O retrato deste mês já tinha ido ao grupo Contas.', enviando: ' O retrato do mês está sendo enviado ao grupo Contas.', falhou: ' O retrato do mês não saiu. Envie pelo botão em Mensalidades.' }[row.retrato as string] ?? '';
+      toast.success((aviso ?? 'Reunião encerrada.') + ata + atraso + (retrato ? '' : avisoRetrato));
+      if (retrato) {
+        const competencia = retrato;
+        void enviarImagemGrupo(competencia, 'reuniao', members, mensalidades).then(saiu => {
+          if (saiu === 'enviado') toast.success(`Retrato de ${competenciaLabel(competencia)} enviado ao grupo Contas.`);
+          else if (saiu === 'falhou') toast.error(`O retrato de ${competenciaLabel(competencia)} não saiu. Envie pelo botão em Mensalidades.`);
+        });
+      }
     } catch (e) { fail(e); throw e; }
-  }, [fail, reloadSummary, reloadMensalidades]);
+  }, [fail, reloadSummary, reloadMensalidades, members, mensalidades]);
 
   const getMeetingDetail = useCallback(async (id: string) => {
     return await requestBackend(`/api/meetings/${id}`) as MeetingDetail;
@@ -747,7 +791,7 @@ export function ClubProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<ClubValue>(() => ({
     local, authState, me, canEdit, canAgenda, canFlyer, canMensalidade, canContas, canEstoque, canChamada, invite, clearInvite, appUpdate, appUpdatePhase, applyAppUpdate, login, bootstrap, acceptInvite, logout, refreshMe, updateMe,
-    members, meetings, events, rsvps, attendance, mensalidades, contas, notas, estoque, fiado, summary, loading, error,
+    members, meetings, events, rsvps, attendance, mensalidades, contas, notas, estoque, fiado, ranking, reloadRanking, summary, loading, error,
     reload, reloadSummary, reloadMembers, reloadRsvps, reloadAttendance, confirmPresence, cancelPresence, justifyRsvp, conferRsvp, confirmMeetingPresence, cancelMeetingPresence, setMemberRsvp, reloadMensalidades, setMensalidade,
     reloadContas, setConta, attachComprovante, lerComprovante, removeComprovante,
     addNota, patchNota, removeNota, anexarNota, lerNota, removerAnexoNota,
@@ -756,7 +800,7 @@ export function ClubProvider({ children }: { children: ReactNode }) {
     createMember, updateMember, deleteMember, bulkDeleteMembers, bulkActiveMembers,
     createMeeting, updateMeeting, deleteMeeting, startMeeting, endMeeting, getMeetingDetail,
     createEvent, updateEvent, deleteEvent, bulkDeleteEvents, seed,
-  }), [local, authState, me, canEdit, canAgenda, canFlyer, canMensalidade, canContas, canEstoque, canChamada, invite, clearInvite, appUpdate, appUpdatePhase, applyAppUpdate, login, bootstrap, acceptInvite, logout, refreshMe, updateMe, members, meetings, events, rsvps, attendance, mensalidades, contas, notas, estoque, fiado, summary, loading, error, reload, reloadSummary, reloadRsvps, reloadAttendance, confirmPresence, cancelPresence, justifyRsvp, conferRsvp, confirmMeetingPresence, cancelMeetingPresence, setMemberRsvp, reloadMensalidades, setMensalidade, reloadContas, setConta, attachComprovante, lerComprovante, removeComprovante, addNota, patchNota, removeNota, anexarNota, lerNota, removerAnexoNota, reloadEstoque, saveEstoqueItem, deleteEstoqueItem, reloadFiado, addLancamento, patchLancamento, removeLancamento, setAcerto, desfazerAcerto, createMember, updateMember, deleteMember, bulkDeleteMembers, bulkActiveMembers, createMeeting, updateMeeting, deleteMeeting, startMeeting, endMeeting, getMeetingDetail, createEvent, updateEvent, deleteEvent, bulkDeleteEvents, seed]);
+  }), [local, authState, me, canEdit, canAgenda, canFlyer, canMensalidade, canContas, canEstoque, canChamada, invite, clearInvite, appUpdate, appUpdatePhase, applyAppUpdate, login, bootstrap, acceptInvite, logout, refreshMe, updateMe, members, meetings, events, rsvps, attendance, mensalidades, contas, notas, estoque, fiado, ranking, reloadRanking, summary, loading, error, reload, reloadSummary, reloadRsvps, reloadAttendance, confirmPresence, cancelPresence, justifyRsvp, conferRsvp, confirmMeetingPresence, cancelMeetingPresence, setMemberRsvp, reloadMensalidades, setMensalidade, reloadContas, setConta, attachComprovante, lerComprovante, removeComprovante, addNota, patchNota, removeNota, anexarNota, lerNota, removerAnexoNota, reloadEstoque, saveEstoqueItem, deleteEstoqueItem, reloadFiado, addLancamento, patchLancamento, removeLancamento, setAcerto, desfazerAcerto, createMember, updateMember, deleteMember, bulkDeleteMembers, bulkActiveMembers, createMeeting, updateMeeting, deleteMeeting, startMeeting, endMeeting, getMeetingDetail, createEvent, updateEvent, deleteEvent, bulkDeleteEvents, seed]);
 
   return <ClubContext.Provider value={value}>{children}</ClubContext.Provider>;
 }
